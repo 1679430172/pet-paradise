@@ -47,12 +47,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { loginAuditEmail, loginAuditSupabase, supabase } from '../../lib/supabase'
-import { cloudbaseLocal } from '../../lib/cloudbase-local'
+import { loginAuditEmail, loginAuditSupabase } from '../../lib/supabase'
 import { useAuthStore } from '../../stores/auth'
 
 interface LoginLog {
-  id: number | string
+  id: number
   username: string
   account_role: string
   class_name: string | null
@@ -73,7 +72,7 @@ const errorMessage = ref('')
 const rows = ref<LoginLog[]>([])
 const pageIndex = ref(0)
 const hasNextPage = ref(false)
-const cursors: (number | string | null)[] = [null]
+const cursors: (number | null)[] = [null]
 let request: AbortController | undefined
 
 async function loadPage(index: number) {
@@ -84,24 +83,20 @@ async function loadPage(index: number) {
   loading.value = true
   errorMessage.value = ''
   try {
-    if (!cloudbaseLocal) {
-      const { data: { session } } = await loginAuditSupabase.auth.getSession()
-      if (current.signal.aborted) return
-      if (session?.user.email !== loginAuditEmail(profile.id)) {
-        rows.value = []
-        errorMessage.value = '请退出后重新登录管理员账号。如仍无法查看，请检查服务器上的日志权限配置。'
-        return
-      }
+    const { data: { session } } = await loginAuditSupabase.auth.getSession()
+    if (current.signal.aborted) return
+    if (session?.user.email !== loginAuditEmail(profile.id)) {
+      rows.value = []
+      errorMessage.value = '请退出后重新登录管理员账号。如仍无法查看，请检查服务器上的日志权限配置。'
+      return
     }
-    const client = cloudbaseLocal ? supabase : loginAuditSupabase
-    const { data, error } = await client.rpc(cloudbaseLocal ? 'read_admin_login_history' : 'read_login_logs', {
+    const { data, error } = await loginAuditSupabase.rpc('read_login_logs', {
       p_before_id: cursors[index] ?? null,
     }).abortSignal(current.signal)
     if (current.signal.aborted) return
     if (error) {
-      const denied = error.code === '42501' || error.code === 'DATABASE_42501'
-      if (denied) rows.value = []
-      errorMessage.value = denied
+      if (error.code === '42501') rows.value = []
+      errorMessage.value = error.code === '42501'
         ? '当前管理员账号尚未获得登录日志查看权限'
         : '登录日志加载失败，请稍后重试'
       return

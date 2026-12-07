@@ -1,5 +1,4 @@
 import { supabase } from './supabase'
-import { cloudbaseGateway, cloudbaseLocal, cloudbaseLocalFetch } from './cloudbase-local'
 
 export interface PhotoCheckin {
   id: string; student_id: string | null; student_name: string; class_name: string | null
@@ -31,7 +30,6 @@ export async function establishCheckinSession(profileId: string, password: strin
 }
 
 export async function checkinApi<T>(profileId: string, action: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (cloudbaseLocal) return await cloudbaseCheckin<T>(profileId, action, args)
   const { data, error } = await supabase.functions.invoke('photo-checkins', {
     body: { ...args, action },
     headers: { 'x-checkin-token': checkinToken(profileId) },
@@ -50,63 +48,6 @@ export async function checkinApi<T>(profileId: string, action: string, args: Rec
   }
   if (data?.error) throw new Error(data.error)
   return data as T
-}
-
-async function cloudbaseCheckin<T>(profileId: string, action: string, args: Record<string, unknown>): Promise<T> {
-  async function rpc(name: string, parameters: Record<string, unknown>) {
-    const { data, error } = await supabase.rpc(name, parameters)
-    if (error) throw new Error(error.message)
-    return data
-  }
-  function storage(path: string, init: RequestInit, sign = false) {
-    const object = path.split('/').map(encodeURIComponent).join('/')
-    const route = '/__pet_cloudbase/v1/storages/object/' + (sign ? 'sign/' : '') + 'pet-checkins/' + object
-    return cloudbaseLocalFetch(new URL(route, window.location.origin), init)
-  }
-  if (action === 'upload') {
-    const binary = atob(String(args.image))
-    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0))
-    const size = bytes.length
-    if (size < 5 || size > 204800 || bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255 ||
-      bytes[size - 2] !== 255 || bytes[size - 1] !== 217) throw new Error('请上传不超过 200 KB 的 JPEG 照片')
-    const row = await rpc('reserve_photo_checkin', { p_actor: profileId, p_id: args.id, p_bytes: size, p_description: args.description })
-    if (!row.submitted_at) {
-      const response = await storage(row.object_path, {
-        method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: bytes,
-      })
-      if (!response.ok && response.status !== 409) throw new Error('照片上传失败，请重试')
-      await rpc('finish_photo_checkin', { p_actor: profileId, p_id: args.id })
-    }
-    return { ok: true } as T
-  }
-  if (action === 'review') {
-    await rpc('review_photo_checkin', { p_actor: profileId, p_id: args.id, p_points: args.points, p_feedback: args.feedback })
-    return { ok: true } as T
-  }
-  if (action === 'list') {
-    const result = await rpc('list_my_photo_checkins', {
-      p_page: args.page, p_status: args.status || null, p_student_id: args.studentId || null, p_day: args.day || null,
-    }) as Omit<CheckinList, 'entries'> & { entries: (PhotoCheckin & { object_path: string | null })[] }
-    const entries = await Promise.all(result.entries.map(async ({ object_path, ...entry }) => {
-      if (!object_path) return { ...entry, image_url: null, image_error: false }
-      try {
-        const response = await storage(object_path, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }),
-        }, true)
-        if (!response.ok) throw new Error('无法读取照片')
-        const { signedURL, signedUrl } = await response.json()
-        const url = signedURL ?? signedUrl
-        if (typeof url !== 'string') throw new Error('无效的预览地址')
-        const target = new URL(url, cloudbaseGateway)
-        if (target.protocol !== 'https:') throw new Error('无效的照片预览协议')
-        return { ...entry, image_url: target.href, image_error: false }
-      } catch {
-        return { ...entry, image_url: null, image_error: true }
-      }
-    }))
-    return { ...result, entries } as T
-  }
-  throw new Error('不支持的打卡操作')
 }
 
 // Canvas 重编码去除 EXIF 等原始元数据；只上传压缩结果。

@@ -71,7 +71,6 @@
     <section class="history-card card">
       <div class="history-heading"><div><span class="eyebrow">HISTORY</span><h2>历史记录</h2></div><span>最近 {{ announcementHistory.length }} 条</span></div>
       <div v-if="historyLoading" class="history-empty">正在加载...</div>
-      <div v-else-if="historyError" class="history-empty" role="alert">{{ historyError }}</div>
       <div v-else-if="announcementHistory.length === 0" class="history-empty">还没有发布记录</div>
       <div v-else class="history-list">
         <article v-for="item in announcementHistory" :key="item.id">
@@ -119,8 +118,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore, type AnnouncementSetting, type AnnouncementType } from '../../stores/auth'
-import { loginAuditEmail, loginAuditSupabase, supabase } from '../../lib/supabase'
-import { cloudbaseLocal } from '../../lib/cloudbase-local'
+import { loginAuditEmail, loginAuditSupabase } from '../../lib/supabase'
 
 import DateTimePicker from '../../components/common/DateTimePicker.vue'
 
@@ -173,7 +171,6 @@ const selectedClassLabel = computed(() => classes.value
   .join('、') || '请选择班级')
 const announcementHistory = ref<AnnouncementSetting[]>([])
 const historyLoading = ref(true)
-const historyError = ref('')
 const announcementTypes: { value: AnnouncementType; icon: string; label: string; description: string }[] = [
   { value: 'notice', icon: '📣', label: '通知', description: '常规消息' }, { value: 'celebration', icon: '🎉', label: '庆祝', description: '喜讯与表扬' }, { value: 'reminder', icon: '⏰', label: '提醒', description: '时间与事项' }, { value: 'maintenance', icon: '🛠️', label: '维护', description: '服务调整' }, { value: 'other', icon: '💬', label: '其他', description: '其他内容' },
 ]
@@ -215,15 +212,13 @@ async function loadReadReceipts() {
   readLoading.value = true
   readLoadError.value = ''
   try {
-    if (!cloudbaseLocal) {
-      const { data: { session } } = await loginAuditSupabase.auth.getSession()
-      if (request.signal.aborted) return
-      if (session?.user.email !== loginAuditEmail(profile.id)) {
-        readLoadError.value = '请重新登录已开通日志权限的管理员账号。'
-        return
-      }
+    const { data: { session } } = await loginAuditSupabase.auth.getSession()
+    if (request.signal.aborted) return
+    if (session?.user.email !== loginAuditEmail(profile.id)) {
+      readLoadError.value = '请重新登录已开通日志权限的管理员账号。'
+      return
     }
-    const { data, error } = await (cloudbaseLocal ? supabase : loginAuditSupabase).rpc('read_announcement_receipts', {
+    const { data, error } = await loginAuditSupabase.rpc('read_announcement_receipts', {
       p_announcement_id: announcementId,
       p_after_account_id: readReceipts.value.at(-1)?.account_id ?? null,
     }).abortSignal(request.signal)
@@ -262,7 +257,7 @@ function handleClassFocusOut(event: FocusEvent) {
 
 async function loadClasses() {
   classesLoading.value = true
-  const { data, error } = await (cloudbaseLocal ? authStore.fetchTeachers() : authStore.fetchRegistrationClasses())
+  const { data, error } = await authStore.fetchRegistrationClasses()
   classes.value = data || []
   classesError.value = !!error
   classesLoading.value = false
@@ -331,19 +326,7 @@ async function toggleAnnouncement(item: AnnouncementSetting) {
   announcementTogglingId.value = null
 }
 
-async function loadAnnouncementHistory() {
-  historyLoading.value = true
-  historyError.value = ''
-  try {
-    const result = await authStore.fetchAnnouncementHistory()
-    if (result.error) throw result.error
-    announcementHistory.value = (result.data || []) as AnnouncementSetting[]
-  } catch {
-    historyError.value = '公告历史加载失败，请刷新后重试。'
-  } finally {
-    historyLoading.value = false
-  }
-}
+async function loadAnnouncementHistory() { historyLoading.value = true; const result = await authStore.fetchAnnouncementHistory(); announcementHistory.value = (result.data || []) as AnnouncementSetting[]; historyLoading.value = false }
 function announcementTypeMeta(type: AnnouncementType) { return announcementTypes.find(item => item.value === type) || announcementTypes[0] }
 function announcementStatus(item: AnnouncementSetting) { if (item.end_at && Date.parse(item.end_at) <= Date.now()) return { label:'已到期', className:'expired' }; if (!item.enabled) return { label:'已停用', className:'disabled' }; if (item.start_at && Date.parse(item.start_at) > Date.now()) return { label:'待开始', className:'scheduled' }; return { label:'展示中', className:'active' } }
 function formatDateTime(value?: string) { return value ? new Date(value).toLocaleString('zh-CN', { hour12:false }) : '—' }

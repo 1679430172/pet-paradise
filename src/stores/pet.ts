@@ -2,7 +2,6 @@ import { hungerReference, isPetTravelling } from '../lib/petTravel'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { supabase } from '../lib/supabase'
-import { cloudbaseLocal } from '../lib/cloudbase-local'
 import { useAuthStore } from './auth'
 import { feedPet } from '../lib/classroomApi'
 import { LEVEL_THRESHOLDS, STAT_DECAY_PER_HOUR, MAX_LEVEL, getFeedingReply } from '../lib/constants'
@@ -107,9 +106,9 @@ export const usePetStore = defineStore('pet', () => {
       return { data: null, error: new Error('当前宠物未达完全体（Lv.20），暂不能领养新宠物') }
     }
     loading.value = true
-    const { data, error } = await (cloudbaseLocal ? supabase.rpc('adopt_class_pet', {
-      p_student_id: authStore.user.id, p_name: name, p_species: species, p_color: color,
-    }) : supabase.from('pets').insert({
+    const { data, error } = await supabase
+      .from('pets')
+      .insert({
         owner_id: authStore.user.id,
         name,
         species,
@@ -122,7 +121,7 @@ export const usePetStore = defineStore('pet', () => {
         badges: ['first_pet'],
       })
       .select()
-      .single())
+      .single()
     if (!error && data) {
       pets.value = [...pets.value, data]
       currentPetId.value = data.id

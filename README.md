@@ -1,20 +1,8 @@
 # 班级宠物乐园（pet-paradise）
 
-面向班级场景的“学生养宠 + 教师管理 + 任务积分”Web 应用。前端使用 Vue 3、TypeScript、Vite 和 Pinia。当前正式部署使用 CloudBase PostgreSQL、身份认证和私有云存储。
+面向班级场景的“学生养宠 + 教师管理 + 任务积分”Web 应用。前端使用 Vue 3、TypeScript、Vite 和 Pinia，数据、RPC、RLS 与文件存储使用 Supabase。
 
-## CloudBase 正式部署
-
-现有服务器使用 `docker compose up -d --build` 构建 `Dockerfile.cloudbase`，由 Nginx 终止 HTTPS，同源转发到应用服务。腾讯云云托管也可直接使用 `Dockerfile.cloudbase`，容器端口为 8080。GitHub Actions 验证 CloudBase 前端和镜像构建。
-
-部署前在服务器环境中配置 `PET_CLOUDBASE_ENV`、`PET_SITE_ORIGIN` 和 `PET_LOGIN_SIGNING_KEY_BASE64`。站点来源填写完整 HTTPS 域名，签名密钥使用目标环境的自定义登录密钥文件的 Base64 编码。签名密钥只供服务端读取。
-
-正式环境需要已有业务库及对应的 CloudBase 迁移脚本。现有体验库已用于验收。切换站点前，核对源库与目标库在迁移之后的新增和修改记录，先备份，再同步增量并验证两端数据。先通过临时 HTTPS 地址检查管理员、教师和学生的主要功能，再绑定正式域名。
-
-正式应用启动后及运行期间每 15 分钟检查到期打卡照片。清理使用登录服务身份，只能删除 CloudBase 私有打卡桶中已到期的新照片，业务记录保留。
-
-## 原 Supabase 部署参考
-
-以下内容用于旧版本及原环境维护。[`supabase-schema.sql`](./supabase-schema.sql) 是原 Supabase 的完整初始化脚本。
+本文档是项目唯一部署说明，按全新环境从零部署编写。数据库只保留一个入口：[`supabase-schema.sql`](./supabase-schema.sql)。
 
 ## 一、功能概览
 

@@ -77,13 +77,11 @@ import { useRouter } from 'vue-router'
 import PhotoViewer from '../components/common/PhotoViewer.vue'
 import { checkinApi, compressCheckinPhoto, photoBase64, checkinToken, sessionErrorKey, type PhotoCheckin, type CheckinList } from '../lib/photoCheckins'
 import { randomUuid } from '../lib/uuid'
-import { cloudbaseLocal } from '../lib/cloudbase-local'
 const auth = useAuthStore()
 const router = useRouter()
 const teacher = computed(() => auth.isTeacher)
 const actorId = auth.user!.id
-const error = ref('')
-const message = ref(''), busy = ref(false), loading = ref(false), loaded = ref(false)
+const error = ref(''), message = ref(''), busy = ref(false), loading = ref(false), loaded = ref(false)
 const entries = ref<PhotoCheckin[]>([]), students = ref<CheckinList['students']>([])
 const todayCount = ref(0), urgentCount = ref(0), total = ref(0), page = ref(1)
 const status = ref(teacher.value ? 'pending' : ''), studentId = ref(''), day = ref('')
@@ -95,7 +93,7 @@ const reward = ref<number | string>(''), feedback = ref('')
 let generation = 0
 function fail(e: unknown) {
   error.value = e instanceof Error ? e.message : '操作失败，请重试'
-  if (!cloudbaseLocal && !checkinToken(actorId) && !localStorage.getItem(sessionErrorKey(actorId))) void relogin()
+  if (!checkinToken(actorId) && !localStorage.getItem(sessionErrorKey(actorId))) void relogin()
 }
 async function relogin() {
   dialog.value?.close()
@@ -104,7 +102,7 @@ async function relogin() {
   await router.replace({ path: '/login', query: { redirect, reason: 'session' } })
 }
 async function refresh() {
-  if (!cloudbaseLocal && !checkinToken(actorId)) {
+  if (!checkinToken(actorId)) {
     const unavailable = localStorage.getItem(sessionErrorKey(actorId))
     if (unavailable) { error.value = unavailable; loaded.value = false; return }
     await relogin(); return

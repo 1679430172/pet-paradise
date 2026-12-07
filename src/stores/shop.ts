@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { supabase } from '../lib/supabase'
 import { classroomRpc } from '../lib/classroomApi'
-import { cloudbaseLocal } from '../lib/cloudbase-local'
 import { useAuthStore } from './auth'
 import type { CosmeticCategory, CosmeticSelection } from '../lib/cosmetics'
 import { randomUuid } from '../lib/uuid'
@@ -48,17 +47,6 @@ export const useShopStore = defineStore('shop', () => {
     if (!force && loadedUserId.value === auth.user.id && items.value.length) return
     loading.value = true
     try {
-      if (cloudbaseLocal) {
-        const id = auth.user.id
-        const data = await classroomRpc<{ items: ShopItem[]; ownedIds: string[]; orders: ShopOrder[]; equipment: Record<string, CosmeticSelection> }>('read_my_student_shop', {})
-        if (auth.user?.id !== id) return
-        items.value = data.items
-        ownedIds.value = data.ownedIds
-        orders.value = data.orders
-        equipment.value = data.equipment
-        loadedUserId.value = id
-        return
-      }
       const [catalog, owned, historyWithActor, equipped] = await Promise.all([
         supabase.from('shop_items').select('*').eq('is_active', true).order('sort_order'),
         supabase.from('user_items').select('item_id').eq('user_id', auth.user.id),

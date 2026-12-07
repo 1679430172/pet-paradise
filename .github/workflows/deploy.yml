@@ -1,23 +1,36 @@
-name: Validate CloudBase release
+name: Deploy to GitHub Pages
 
 on:
   push:
     branches: [master]
-  pull_request:
 
 permissions:
-  contents: read
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
 
 jobs:
-  build:
+  build-and-deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build:cloudbase
-      - run: node --check cloudbase/production.cjs
-      - run: docker build --file Dockerfile.cloudbase --tag pet-paradise-cloudbase:ci .
+          node-version: 20
+      - run: rm -rf node_modules package-lock.json && npm install
+      - run: npm run build
+        env:
+          DEPLOY_TARGET: github
+      - uses: actions/configure-pages@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

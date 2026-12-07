@@ -366,7 +366,6 @@ import { PET_COLORS, MAX_LEVEL, getFeedingReply } from '../../lib/constants'
 import { getPetThemeStyle } from '../../lib/petTheme'
 import { cosmeticClasses } from '../../lib/cosmetics'
 import { classroomRpc } from '../../lib/classroomApi'
-import { cloudbaseLocal } from '../../lib/cloudbase-local'
 import TitleNameplate from '../../components/TitleNameplate.vue'
 import type { ShopItem } from '../../stores/shop'
 import PetAvatar from '../../components/pet/PetAvatar.vue'
@@ -732,10 +731,8 @@ async function openCosmeticDialog(student: StudentWithPet, pet: TeacherPet) {
   showCosmeticDialog.value = true
   try { await Promise.all([
     authStore.hasFeature('travel') ? refreshTravelOverview() : Promise.resolve(),
-    teacherStore.fetchStudentCosmetics(student.id).then(wallet => {
-      if (wallet && cosmeticTargetStudent.value?.id === student.id) cosmeticTravelBalance.value = wallet
-    }),
-    !cloudbaseLocal && authStore.hasFeature('travel') ? classroomRpc<{ stamps: number; tickets: number }>('travel_state', { p_user_id: student.id })
+    teacherStore.fetchStudentCosmetics(student.id),
+    authStore.hasFeature('travel') ? classroomRpc<{ stamps: number; tickets: number }>('travel_state', { p_user_id: student.id })
       .then(balance => {
         if (cosmeticTargetStudent.value?.id !== student.id) return
         cosmeticTravelBalance.value = { stamps: Number.isInteger(balance.stamps) ? balance.stamps : null, tickets: Number.isInteger(balance.tickets) ? balance.tickets : null }

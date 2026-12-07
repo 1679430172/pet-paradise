@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { clearLoginAuditSession, loginAuditEmail, loginAuditSupabase, supabase } from '../lib/supabase'
 import { establishCheckinSession, checkinApi, checkinToken, sessionKey, sessionErrorKey } from '../lib/photoCheckins'
-import { clearCloudbaseLocalSession, cloudbaseLocal, cloudbaseProduction, readCloudbaseLocalRegistration, restoreCloudbaseLocalSession, signInCloudbaseLocal } from '../lib/cloudbase-local'
 
 export interface Profile {
   id: string
@@ -109,7 +108,7 @@ export const useAuthStore = defineStore('auth', () => {
       lastActivityWrite = now
       saveSession(user.value.id)
     }
-    if (cloudbaseLocal || isAdmin.value || !checkinToken(user.value.id)) return
+    if (isAdmin.value || !checkinToken(user.value.id)) return
     const renewedKey = checkinRenewedKey(user.value.id)
     const renewedAt = Number(localStorage.getItem(renewedKey)) || 0
     if (now - renewedAt < CHECKIN_RENEW_INTERVAL_MS) return
@@ -131,7 +130,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (!id) return { data: tenantFeatures.value, error: null }
     if (!force && tenantFeaturesLoadedFor.value === id) return { data: tenantFeatures.value, error: null }
     // Keep the active tenant's menu stable until the refreshed permissions arrive.
-    const { data, error } = await supabase.rpc(cloudbaseLocal ? 'read_class_features' : 'get_tenant_features', { p_tenant_id: id })
+    const { data, error } = await supabase.rpc('get_tenant_features', { p_tenant_id: id })
     if (!error && user.value && tenantId() === id) {
       const enabled = new Set((data || []).filter((row: any) => row.enabled).map((row: any) => row.feature_key))
       tenantFeatures.value = {
@@ -152,29 +151,6 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function init() {
-    if (cloudbaseLocal) {
-      try {
-        if (hasValidSession()) {
-          const data = await restoreCloudbaseLocalSession()
-          if (data) {
-            user.value = data
-            saveSession(data.id, Number(localStorage.getItem(SESSION_EXPIRES_KEY)))
-            await fetchTenantFeatures()
-            return
-          }
-        }
-      } catch {
-        // Leave routing usable if the experience environment is temporarily unavailable.
-      } finally {
-        if (!user.value) {
-          clearCloudbaseLocalSession()
-          localStorage.removeItem(USER_ID_KEY)
-          localStorage.removeItem(SESSION_EXPIRES_KEY)
-        }
-        initialized.value = true
-      }
-      return
-    }
     const savedUserId = localStorage.getItem(USER_ID_KEY)
     if (savedUserId && !hasValidSession()) {
       localStorage.removeItem(USER_ID_KEY)
@@ -199,10 +175,6 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function fetchRegistrationClasses() {
-    if (cloudbaseLocal) {
-      try { return { data: (await readCloudbaseLocalRegistration()).classes, error: null } }
-      catch (error) { return { data: [], error: error as Error } }
-    }
     return await supabase
       .from('profiles')
       .select('id, username, class_name')
@@ -213,14 +185,6 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function fetchRegistrationEnabled() {
-    if (cloudbaseLocal && isAdmin.value) {
-      const { data, error } = await supabase.rpc('read_admin_registration_enabled')
-      return { data: !error && data === true, error }
-    }
-    if (cloudbaseLocal) {
-      try { return { data: (await readCloudbaseLocalRegistration()).enabled, error: null } }
-      catch (error) { return { data: false, error: error as Error } }
-    }
     const { data, error } = await supabase
       .from('settings')
       .select('value')
@@ -232,7 +196,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function updateRegistrationEnabled(enabled: boolean) {
     if (!user.value || !isAdmin.value) return { error: new Error('仅管理员可修改注册设置') }
-    if (cloudbaseLocal) return await supabase.rpc('update_admin_registration_enabled', { p_enabled: enabled })
     const { data, error } = await supabase
       .from('settings')
       .upsert({ key: 'registration_enabled', value: { enabled }, updated_at: new Date().toISOString() }, { onConflict: 'key' })
@@ -289,7 +252,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function fetchAnnouncementHistory() {
     if (!user.value || !isAdmin.value) return { data: [], error: new Error('仅管理员可查看公告历史') }
-    if (cloudbaseLocal) return await supabase.rpc('read_admin_announcement_history')
     return await supabase
       .from('announcements')
       .select('id, enabled, type, title, content, start_at, end_at, created_at, target_class_ids, teachers_only')
@@ -336,13 +298,6 @@ export const useAuthStore = defineStore('auth', () => {
       const registration = await fetchRegistrationEnabled()
       if (registration.error) throw new Error('注册状态校验失败，请稍后重试')
       if (!registration.data) throw new Error('账号注册已关闭，请联系管理员')
-      if (cloudbaseProduction) {
-        const data = await signInCloudbaseLocal(normalizedUsername, password, teacherId, true)
-        user.value = data
-        saveSession(data.id)
-        await fetchTenantFeatures(true)
-        return { data, error: null }
-      }
 
       const { data: existing } = await supabase
         .from('profiles')
@@ -398,13 +353,6 @@ export const useAuthStore = defineStore('auth', () => {
   async function signIn(username: string, password: string, teacherId?: string) {
     loading.value = true
     try {
-      if (cloudbaseLocal) {
-        const data = await signInCloudbaseLocal(username, password, teacherId)
-        user.value = data
-        saveSession(data.id)
-        await fetchTenantFeatures(true)
-        return { data, error: null }
-      }
       const { origin, pathname, hash } = window.location
       const accessUrl = origin + pathname + (hash.startsWith('#/') ? hash.split('?')[0] : '')
       const hashedPwd = await hashPassword(password)
@@ -449,8 +397,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function signOut() {
     clearExpiryTimer()
-    clearCloudbaseLocalSession()
-    const auditSignOut = isAdmin.value && !cloudbaseLocal ? clearLoginAuditSession().catch(() => {}) : undefined
+    const auditSignOut = isAdmin.value ? clearLoginAuditSession().catch(() => {}) : undefined
     if (user.value) {
       sessionStorage.removeItem(`announcement_seen:${user.value.id}`)
       const key = sessionKey(user.value.id)
@@ -459,7 +406,7 @@ export const useAuthStore = defineStore('auth', () => {
       localStorage.removeItem(key)
       localStorage.removeItem(sessionErrorKey(user.value.id))
       localStorage.removeItem(checkinRenewedKey(user.value.id))
-      if (token && !cloudbaseLocal) void supabase.functions.invoke('photo-checkins', {
+      if (token) void supabase.functions.invoke('photo-checkins', {
         body: { action: 'logout' }, headers: { 'x-checkin-token': token },
       }).catch(() => {})
     }
@@ -473,12 +420,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function refreshProfile() {
     if (!user.value) return
-    if (cloudbaseLocal) {
-      const id = user.value.id
-      const data = await restoreCloudbaseLocalSession()
-      if (data?.id === id && user.value?.id === id) user.value = data
-      return
-    }
     const { data } = await supabase
       .from('profiles')
       .select('*')
@@ -504,13 +445,6 @@ export const useAuthStore = defineStore('auth', () => {
     if (!user.value || !isTeacher.value) return { error: new Error('仅老师可修改班级名称') }
     const normalized = className.trim()
     if (!normalized) return { error: new Error('班级名称不能为空') }
-    if (cloudbaseLocal) {
-      const { error } = await supabase.rpc('update_managed_pet_account', {
-        p_account_id: user.value.id, p_class_id: null, p_role: 'teacher', p_class_name: normalized,
-      })
-      if (!error) user.value.class_name = normalized
-      return { error }
-    }
     const { error } = await supabase
       .from('profiles')
       .update({ class_name: normalized })
@@ -536,10 +470,6 @@ export const useAuthStore = defineStore('auth', () => {
     if (!normalizedClassName) {
       return { data: null, error: new Error('班级名称不能为空') }
     }
-    if (cloudbaseLocal) return await supabase.rpc('create_managed_pet_account', {
-      p_username: normalizedUsername, p_password: await hashPassword(password),
-      p_role: 'teacher', p_class_name: normalizedClassName,
-    })
 
     const { data: existing } = await supabase
       .from('profiles')
@@ -567,14 +497,11 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function fetchManagedTenantFeatures(teacherId: string) {
     if (!user.value || !isAdmin.value) return { data: [], error: new Error('仅管理员可查看班级功能') }
-    return await supabase.rpc(cloudbaseLocal ? 'read_class_features' : 'get_tenant_features', { p_tenant_id: teacherId })
+    return await supabase.rpc('get_tenant_features', { p_tenant_id: teacherId })
   }
 
   async function updateManagedTenantFeature(teacherId: string, feature: TenantFeature, enabled: boolean) {
     if (!user.value || !isAdmin.value) return { data: null, error: new Error('仅管理员可修改班级功能') }
-    if (cloudbaseLocal) return await supabase.rpc('update_class_feature', {
-      p_tenant_id: teacherId, p_feature_key: feature, p_enabled: enabled,
-    })
     return await supabase.rpc('set_tenant_feature', {
       p_admin_id: user.value.id, p_tenant_id: teacherId, p_feature_key: feature, p_enabled: enabled,
     })
@@ -582,10 +509,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function fetchTeachers() {
     if (!user.value || !isAdmin.value) return { data: [], error: new Error('仅管理员可查看老师账号') }
-    if (cloudbaseLocal) {
-      const { data, error } = await supabase.rpc('read_admin_class_directory')
-      return { data: data || [], error }
-    }
     const { data: teachers, error } = await supabase
       .from('profiles')
       .select('id, username, class_name, created_at')
@@ -614,9 +537,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function deleteTeacher(teacherId: string) {
     if (!user.value || !isAdmin.value) return { error: new Error('仅管理员可删除老师账号') }
-    if (cloudbaseLocal) return await supabase.rpc('update_managed_pet_account', {
-      p_account_id: teacherId, p_class_id: null, p_role: 'teacher', p_delete: true,
-    })
     const { count } = await supabase
       .from('profiles')
       .select('id', { count: 'exact', head: true })
@@ -634,7 +554,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function fetchTeacherStudents(teacherId: string) {
     if (!user.value || !isAdmin.value) return { data: [], error: new Error('仅管理员可查看学生') }
-    if (cloudbaseLocal) return await supabase.rpc('read_admin_class_students', { p_tenant_id: teacherId })
     const { data, error } = await supabase
       .from('profiles')
       .select('id, username, points, created_at')
@@ -648,9 +567,6 @@ export const useAuthStore = defineStore('auth', () => {
     if (!user.value || !isAdmin.value) return { error: new Error('仅管理员可修改班级') }
     const normalized = className.trim()
     if (!normalized) return { error: new Error('班级名称不能为空') }
-    if (cloudbaseLocal) return await supabase.rpc('update_managed_pet_account', {
-      p_account_id: teacherId, p_class_id: null, p_role: 'teacher', p_class_name: normalized,
-    })
     const { error } = await supabase
       .from('profiles')
       .update({ class_name: normalized })
@@ -664,9 +580,6 @@ export const useAuthStore = defineStore('auth', () => {
     if (!user.value || !isAdmin.value) return { error: new Error('仅管理员可重置密码') }
     if (password.length < 6) return { error: new Error('新密码至少 6 位') }
     const hashedPwd = await hashPassword(password)
-    if (cloudbaseLocal) return await supabase.rpc('update_managed_pet_account', {
-      p_account_id: accountId, p_class_id: null, p_role: role, p_password: hashedPwd,
-    })
     let query = supabase
       .from('profiles')
       .update({ password: hashedPwd })
@@ -679,9 +592,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function deleteManagedStudent(studentId: string, teacherId: string) {
     if (!user.value || !isAdmin.value) return { error: new Error('仅管理员可删除学生') }
-    if (cloudbaseLocal) return await supabase.rpc('update_managed_pet_account', {
-      p_account_id: studentId, p_class_id: teacherId, p_role: 'student', p_delete: true,
-    })
     const { error } = await supabase
       .from('profiles')
       .delete()

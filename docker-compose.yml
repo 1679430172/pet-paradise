@@ -1,34 +1,20 @@
 services:
-  pet-app:
+  pet-paradise:
     build:
       context: .
-      dockerfile: Dockerfile.cloudbase
       args:
-        VITE_CLOUDBASE_GATEWAY: https://${PET_CLOUDBASE_ENV:?set PET_CLOUDBASE_ENV}.api.tcloudbasegateway.com
-    restart: unless-stopped
-    environment:
-      PET_CLOUDBASE_ENV: ${PET_CLOUDBASE_ENV:?set PET_CLOUDBASE_ENV}
-      PET_SITE_ORIGIN: ${PET_SITE_ORIGIN:?set PET_SITE_ORIGIN}
-      PET_LOGIN_SIGNING_KEY_BASE64: ${PET_LOGIN_SIGNING_KEY_BASE64:?set the server signing key}
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 10s
-
-  pet-paradise:
-    image: nginx:1.27-alpine
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+        VITE_SUPABASE_PROXY_PATH: ${VITE_SUPABASE_PROXY_PATH:-/supabase}
+    image: pet-paradise:latest
     container_name: pet-paradise
     restart: unless-stopped
-    depends_on:
-      pet-app:
-        condition: service_healthy
+    environment:
+      LOGIN_LOG_PROXY_SECRET: ${LOGIN_LOG_PROXY_SECRET:-}
     ports:
       - "${APP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
     volumes:
-      - ./nginx/cloudbase-site.conf:/etc/nginx/conf.d/default.conf:ro
       - ./certs/fullchain.crt:/etc/nginx/certs/fullchain.crt:ro
       - ./certs/private.key:/etc/nginx/certs/private.key:ro
       - ./certbot/www:/var/www/certbot:ro

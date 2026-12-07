@@ -20,7 +20,6 @@ import { computed, ref, watch } from 'vue'
 import { useAuthStore, type AnnouncementSetting } from '../../stores/auth'
 import { checkinToken } from '../../lib/photoCheckins'
 import { supabase } from '../../lib/supabase'
-import { cloudbaseLocal } from '../../lib/cloudbase-local'
 
 const authStore = useAuthStore()
 const announcements = ref<AnnouncementSetting[]>([])
@@ -61,7 +60,7 @@ async function confirmRead() {
   const announcementId = announcement.value?.id
   if (!accountId || !announcementId || confirming.value) return
   const token = checkinToken(accountId)
-  if (!cloudbaseLocal && !token) {
+  if (!token) {
     readError.value = '登录凭证不可用，请重新登录后确认。'
     return
   }
@@ -69,12 +68,10 @@ async function confirmRead() {
   confirming.value = true
   readError.value = ''
   try {
-    const { data, error } = await (cloudbaseLocal
-      ? supabase.rpc('confirm_my_announcement_read', { p_announcement_id: announcementId })
-      : supabase.rpc('confirm_announcement_read', {
+    const { data, error } = await supabase.rpc('confirm_announcement_read', {
       p_announcement_id: announcementId,
       p_session_token: token,
-      }))
+    })
     if (request !== readRequest || authStore.user?.id !== accountId) return
     if (error || data !== true) throw new Error()
     confirming.value = false

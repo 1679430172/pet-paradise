@@ -1,8 +1,7 @@
 import { hungerReference, isPetTravelling } from '../lib/petTravel'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { ref } from 'vue'
-import { rankingRange, readPeriodLeaderboard, type RankingPeriod } from '../lib/leaderboard'
-import { cloudbaseLocal } from '../lib/cloudbase-local'
+import { readPeriodLeaderboard, type RankingPeriod } from '../lib/leaderboard'
 import { supabase } from '../lib/supabase'
 import { hashPassword } from './auth'
 import { feedPet, classroomRpc } from '../lib/classroomApi'
@@ -97,17 +96,6 @@ export const useTeacherStore = defineStore('teacher', () => {
     const currentTeacherId = teacherId()
     if (!currentTeacherId) return
     loading.value = true
-    if (cloudbaseLocal) {
-      try {
-        const { data, error } = await supabase.rpc('read_my_teacher_roster', { p_search: search ?? null })
-        if (error) throw new Error(error.message)
-        students.value = data ?? []
-        totalStudents.value = students.value.length
-      } finally {
-        loading.value = false
-      }
-      return
-    }
     let query = supabase
       .from('profiles')
       .select('*')
@@ -132,15 +120,6 @@ export const useTeacherStore = defineStore('teacher', () => {
     if (!currentTeacherId) return
     if (!background) loading.value = true
     try {
-      if (cloudbaseLocal) {
-        const { data, error } = await supabase.rpc('read_my_teacher_roster', { p_search: search ?? null })
-        if (error) throw new Error(error.message)
-        studentsWithPets.value = ((data ?? []) as StudentWithPet[]).map(student => ({
-          ...student, pets: student.pets.map(applyHungerDecay),
-        }))
-        totalStudents.value = studentsWithPets.value.length
-        return
-      }
       let query = supabase
         .from('profiles')
         .select('*')
@@ -235,7 +214,7 @@ export const useTeacherStore = defineStore('teacher', () => {
     if (!currentTeacherId) return { profile: null, pets: [], completions: [] }
     const { data: profile } = await supabase
       .from('profiles')
-      .select('id,username,avatar_url,class_name,created_at,role,points,teacher_id,is_admin,badges,current_title')
+      .select('*')
       .eq('id', id)
       .eq('teacher_id', currentTeacherId)
       .single()
@@ -269,19 +248,6 @@ export const useTeacherStore = defineStore('teacher', () => {
     leaderboardLoading.value = true
     leaderboardError.value = ''
     try {
-      if (cloudbaseLocal) {
-        const { start, end } = rankingRange(period)
-        const { data, error } = await supabase.rpc('read_my_teacher_ranking', {
-          p_start: start || null, p_end: end || null,
-        })
-        if (error) throw new Error(error.message)
-        if (request !== leaderboardRequest) return
-        leaderboard.value = ((data ?? []) as LeaderboardEntry[]).map((entry, index) => ({
-          ...entry, rank: entry.points > 0 ? index + 1 : null,
-        }))
-        leaderboardWeek.value = { start, end }
-        return
-      }
       const result = await readPeriodLeaderboard(currentTeacherId, period)
       if (request !== leaderboardRequest) return
       // Assign unique positions after deterministic points, username and ID sorting.
@@ -337,15 +303,6 @@ export const useTeacherStore = defineStore('teacher', () => {
     loading.value = true
     try {
       const normalizedUsername = username.trim()
-      if (cloudbaseLocal) {
-        const { data, error } = await supabase.rpc('create_managed_pet_account', {
-          p_username: normalizedUsername, p_password: await hashPassword(password), p_role: 'student',
-        })
-        if (error) throw error
-        students.value = [{ ...data, pets: [] }, ...students.value]
-        totalStudents.value = students.value.length
-        return { data, error: null }
-      }
       const { data: existing } = await supabase
         .from('profiles')
         .select('id')
@@ -384,9 +341,6 @@ export const useTeacherStore = defineStore('teacher', () => {
   async function adoptPetForStudent(studentId: string, name: string, species: string, color: string) {
     const currentTeacherId = teacherId()
     if (!currentTeacherId) return { data: null, error: new Error('未登录') }
-    if (cloudbaseLocal) return await supabase.rpc('adopt_class_pet', {
-      p_student_id: studentId, p_name: name, p_species: species, p_color: color,
-    })
     loading.value = true
     try {
       const { data: ownedStudent } = await supabase
@@ -436,15 +390,6 @@ export const useTeacherStore = defineStore('teacher', () => {
     const normalizedUsername = username.trim()
     if (normalizedUsername.length < 2 || normalizedUsername.length > 12) {
       return { error: new Error('用户名需要 2-12 个字符') }
-    }
-    if (cloudbaseLocal) {
-      const { error } = await supabase.rpc('rename_class_student', { p_student_id: studentId, p_name: normalizedUsername })
-      if (!error) {
-        for (const student of [...students.value, ...studentsWithPets.value]) {
-          if (student.id === studentId) student.username = normalizedUsername
-        }
-      }
-      return { error }
     }
 
     try {
@@ -510,15 +455,6 @@ export const useTeacherStore = defineStore('teacher', () => {
     if (!normalizedName || normalizedName.length > 10) {
       return { error: new Error('宠物名字需要 1-10 个字符') }
     }
-    if (cloudbaseLocal) {
-      const { data, error } = await supabase.rpc('rename_class_pet', {
-        p_student_id: studentId, p_pet_id: petId, p_name: normalizedName,
-      })
-      if (error) return { error }
-      const target = studentsWithPets.value.find(student => student.id === studentId)?.pets.find(pet => pet.id === petId)
-      if (target) target.name = data.name
-      return { error: null, name: data.name }
-    }
 
     const { data: ownedStudent, error: studentError } = await supabase
       .from('profiles')
@@ -549,14 +485,12 @@ export const useTeacherStore = defineStore('teacher', () => {
   async function deleteStudent(id: string) {
     const currentTeacherId = teacherId()
     if (!currentTeacherId) return { error: new Error('未登录') }
-    const { error } = await (cloudbaseLocal ? supabase.rpc('update_managed_pet_account', {
-      p_account_id: id, p_class_id: currentTeacherId, p_role: 'student', p_delete: true,
-    }) : supabase
+    const { error } = await supabase
       .from('profiles')
       .delete()
       .eq('id', id)
       .eq('role', 'student')
-      .eq('teacher_id', currentTeacherId))
+      .eq('teacher_id', currentTeacherId)
     if (!error) {
       students.value = students.value.filter(s => s.id !== id)
       totalStudents.value = students.value.length
@@ -567,13 +501,6 @@ export const useTeacherStore = defineStore('teacher', () => {
   async function fetchStats() {
     const currentTeacherId = teacherId()
     if (!currentTeacherId) return
-    if (cloudbaseLocal) {
-      const { data, error } = await supabase.rpc('read_my_teacher_awards')
-      if (error) throw new Error(error.message)
-      totalStudents.value = data.students
-      totalPointsGiven.value = data.points
-      return
-    }
     const { data: studentsData } = await supabase
       .from('profiles')
       .select('id')
@@ -589,10 +516,6 @@ export const useTeacherStore = defineStore('teacher', () => {
     const currentTeacherId = teacherId()
     if (!currentTeacherId) return { error: new Error('未登录') }
     if (password.length < 4) return { error: new Error('新密码至少 4 位') }
-    if (cloudbaseLocal) return await supabase.rpc('update_managed_pet_account', {
-      p_account_id: studentId, p_class_id: currentTeacherId, p_role: 'student',
-      p_password: await hashPassword(password),
-    })
     try {
       await classroomRpc('teacher_reset_student_password', {
         p_actor_id: currentTeacherId,
@@ -610,13 +533,6 @@ export const useTeacherStore = defineStore('teacher', () => {
     if (!currentTeacherId) throw new Error('未登录')
     const student = studentsWithPets.value.find(item => item.id === studentId)
     if (!student) throw new Error('该学生不属于当前老师')
-    if (cloudbaseLocal) {
-      const { data, error } = await supabase.rpc('read_my_student_cosmetics', { p_student_id: studentId })
-      if (error) throw new Error(error.message)
-      cosmeticItems.value = data.items
-      cosmeticOwnedIds.value = data.ownedIds
-      return data.wallet as { stamps: number; tickets: number } | null
-    }
     const [catalog, owned] = await Promise.all([
       supabase.from('shop_items').select('*').eq('is_active', true).order('sort_order'),
       supabase.from('user_items').select('item_id').eq('user_id', studentId),
