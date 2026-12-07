@@ -90,7 +90,14 @@ async function handleSubmit() {
   let imageUrl: string | null = null
 
   if (file.value) {
-    imageUrl = await diaryStore.uploadImage(file.value)
+    try {
+      imageUrl = await diaryStore.uploadImage(file.value)
+      if (!imageUrl) throw new Error('日记图片上传失败，请重试')
+    } catch (error) {
+      submitError.value = error instanceof Error ? error.message : '日记图片上传失败，请重试'
+      submitting.value = false
+      return
+    }
   }
 
   const result = await diaryStore.createEntry({

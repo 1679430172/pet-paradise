@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from './auth'
 import { LIKE_XP } from '../lib/constants'
+import { resolveDiaryImage } from '../lib/diaryImages'
 
 export interface FeedItem {
   id: string
@@ -64,11 +65,12 @@ export const useFeedStore = defineStore('feed', () => {
         countMap[l.diary_id] = (countMap[l.diary_id] || 0) + 1
       })
 
-      items.value = data.map(item => ({
+      items.value = await Promise.all(data.map(async item => ({
         ...item,
+        image_url: await resolveDiaryImage(item.image_url),
         likes_count: countMap[item.id] || 0,
         liked_by_me: likedIds.has(item.id),
-      }))
+      })))
     }
     loading.value = false
   }

@@ -23,6 +23,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '../lib/supabase'
 import { MOODS } from '../lib/constants'
+import { resolveDiaryImage } from '../lib/diaryImages'
 import type { DiaryEntry } from '../stores/diary'
 
 const route = useRoute()
@@ -45,7 +46,7 @@ onMounted(async () => {
     .select('*')
     .eq('id', route.params.id)
     .single()
-  entry.value = data
+  entry.value = data ? { ...data, image_url: await resolveDiaryImage(data.image_url) } : null
   loading.value = false
 })
 </script>

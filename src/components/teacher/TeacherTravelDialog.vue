@@ -51,6 +51,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import TravelPostcard from '../TravelPostcard.vue'
 import { classroomRpc } from '../../lib/classroomApi'
+import { cloudbaseLocal } from '../../lib/cloudbase-local'
 import { useAuthStore } from '../../stores/auth'
 import type { Destination, TravelReward, TravelState, Trip } from '../../stores/travel'
 import { randomUuid } from '../../lib/uuid'
@@ -74,7 +75,16 @@ const message = (e: unknown) => e instanceof Error ? e.message.replace('课堂�
 async function refresh() {
   if (loading.value) return
   loading.value = true; error.value = ''
-  try { const data = await classroomRpc<TravelState>('teacher_travel_state', args()); if (disposed) return; state.value = data; serverAt = Date.parse(data.serverNow); receivedAt = performance.now(); now.value = serverAt }
+  try {
+    const data = cloudbaseLocal
+      ? await classroomRpc<TravelState>('read_my_student_travel', { p_student_id: props.studentId, p_pet_id: props.petId })
+      : await classroomRpc<TravelState>('teacher_travel_state', args())
+    if (disposed) return
+    state.value = data
+    serverAt = Date.parse(data.serverNow)
+    receivedAt = performance.now()
+    now.value = serverAt
+  }
   catch (e) { error.value = message(e) }
   finally { loading.value = false }
 }

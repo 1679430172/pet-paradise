@@ -5,6 +5,8 @@ import { useAuthStore } from './auth'
 import { usePetStore } from './pet'
 import { classroomRpc } from '../lib/classroomApi'
 import { randomUuid } from '../lib/uuid'
+import { cloudbaseLocal } from '../lib/cloudbase-local'
+import { resolveDiaryImage, uploadCloudbaseDiaryImage } from '../lib/diaryImages'
 
 export interface DiaryEntry {
   id: string
@@ -31,7 +33,9 @@ export const useDiaryStore = defineStore('diary', () => {
       .select('*')
       .eq('owner_id', authStore.user.id)
       .order('created_at', { ascending: false })
-    entries.value = data ?? []
+    entries.value = await Promise.all((data ?? []).map(async entry => ({
+      ...entry, image_url: await resolveDiaryImage(entry.image_url),
+    })))
     loading.value = false
   }
 
@@ -46,7 +50,7 @@ export const useDiaryStore = defineStore('diary', () => {
         p_actor_id: authStore.user.id, p_pet_id: petStore.pet.id,
         p_entry: entry, p_request_id: randomUuid(),
       })
-      entries.value.unshift(result.entry)
+      entries.value.unshift({ ...result.entry, image_url: await resolveDiaryImage(result.entry.image_url) })
       authStore.user.points = result.points
       return { data: result.entry, error: null, earnedPoints: result.reward > 0 }
     } catch (error) {
@@ -55,13 +59,15 @@ export const useDiaryStore = defineStore('diary', () => {
   }
 
   async function deleteEntry(id: string) {
-    await supabase.from('diary_entries').delete().eq('id', id)
+    const { error } = await supabase.from('diary_entries').delete().eq('id', id)
+    if (error) return
     entries.value = entries.value.filter(e => e.id !== id)
   }
 
   async function uploadImage(file: File): Promise<string | null> {
     const authStore = useAuthStore()
     if (!authStore.user) return null
+    if (cloudbaseLocal) return uploadCloudbaseDiaryImage(file, authStore.user.id)
 
     const ext = file.name.split('.').pop()
     const path = `${authStore.user.id}/${Date.now()}.${ext}`

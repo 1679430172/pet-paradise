@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
+import { cloudbaseLocal } from '../lib/cloudbase-local'
 import { useAuthStore } from './auth'
 import { classroomRpc } from '../lib/classroomApi'
 import { runBatch } from '../lib/runBatch'
@@ -44,6 +45,12 @@ export const useTasksStore = defineStore('tasks', () => {
   async function fetchTasks() {
     const authStore = useAuthStore()
     if (!authStore.user) return
+    if (cloudbaseLocal && authStore.isTeacher) {
+      const { data, error } = await supabase.rpc('read_my_teacher_tasks')
+      if (error) throw new Error(error.message)
+      tasks.value = data ?? []
+      return
+    }
     const { data } = await supabase
       .from('tasks')
       .select('*')
@@ -56,6 +63,12 @@ export const useTasksStore = defineStore('tasks', () => {
   async function fetchAllTasks() {
     const authStore = useAuthStore()
     if (!authStore.user) return
+    if (cloudbaseLocal && authStore.isTeacher) {
+      const { data, error } = await supabase.rpc('read_my_teacher_tasks', { p_active_only: false })
+      if (error) throw new Error(error.message)
+      tasks.value = data ?? []
+      return
+    }
     const { data } = await supabase
       .from('tasks')
       .select('*')
@@ -124,6 +137,13 @@ export const useTasksStore = defineStore('tasks', () => {
   async function awardOne(studentId: string, taskId: string) {
     const actor = useAuthStore().user
     if (!actor) throw new Error('未登录')
+    if (cloudbaseLocal) {
+      const { data, error } = await supabase.rpc('award_my_classroom_task', {
+        p_student_id: studentId, p_task_id: taskId, p_request_id: randomUuid(),
+      })
+      if (error) throw new Error(error.message)
+      return data as { points: number; balance: number; travelTickets: number }
+    }
     return classroomRpc<{ points: number; balance: number; travelTickets: number }>('award_task_points', {
       p_actor_id: actor.id, p_student_id: studentId, p_task_id: taskId, p_request_id: randomUuid(),
     })

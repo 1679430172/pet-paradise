@@ -90,6 +90,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useTeacherStore } from '../../stores/teacher'
 import { useTasksStore, rewardLabel } from '../../stores/tasks'
 import { supabase } from '../../lib/supabase'
+import { cloudbaseLocal } from '../../lib/cloudbase-local'
 
 const router = useRouter()
 const route = useRoute()
@@ -150,7 +151,7 @@ async function confirmRevoke() {
 
 onMounted(async () => {
   await Promise.all([
-    teacherStore.fetchStats(),
+    cloudbaseLocal ? undefined : teacherStore.fetchStats(),
     tasksStore.fetchTasks(),
     fetchRecentCompletions(),
   ])
@@ -165,6 +166,21 @@ async function fetchRecentCompletions(page = 1) {
   try {
     // If records were deleted since the previous request, fall back to the last page.
     while (true) {
+      if (cloudbaseLocal) {
+        const { data, error } = await supabase.rpc('read_my_teacher_awards', { p_page: requestedPage.value })
+        if (error) throw error
+        const lastPage = Math.max(1, Math.ceil(data.total / pageSize))
+        if (requestedPage.value > lastPage) {
+          requestedPage.value = lastPage
+          continue
+        }
+        recentCompletions.value = data.records
+        teacherStore.totalStudents = data.students
+        teacherStore.totalPointsGiven = data.points
+        totalRecords.value = data.total
+        currentPage.value = requestedPage.value
+        break
+      }
       const from = (requestedPage.value - 1) * pageSize
       const { data, count, error } = await supabase
         .from('task_completions')

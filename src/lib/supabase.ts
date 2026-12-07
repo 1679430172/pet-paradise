@@ -1,16 +1,19 @@
 import { createClient } from '@supabase/supabase-js'
+import { cloudbaseLocal, cloudbaseLocalFetch } from './cloudbase-local'
 
 // Docker serves this path through Nginx on both the domain and IP origins.
 // Local development and GitHub Pages keep their direct connection by default.
 const proxyPath = import.meta.env.VITE_SUPABASE_PROXY_PATH?.trim()
-const supabaseUrl = proxyPath
+const supabaseUrl = cloudbaseLocal ? `${window.location.origin}/__pet_cloudbase` : proxyPath
   ? new URL(proxyPath, window.location.origin).href.replace(/\/$/, '')
   : import.meta.env.VITE_SUPABASE_URL || 'https://ctffjscvkspyqnihvetf.supabase.co'
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_6Cc1YHvGqR7HZvKqGRMAwA_X4t0Uq9Z'
+const supabaseAnonKey = cloudbaseLocal ? 'local-cloudbase-adapter' : import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_6Cc1YHvGqR7HZvKqGRMAwA_X4t0Uq9Z'
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+const cloudbaseOptions = cloudbaseLocal ? { global: { fetch: cloudbaseLocalFetch }, auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } } : undefined
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, cloudbaseOptions)
 
 export const loginAuditSupabase = createClient(supabaseUrl, supabaseAnonKey, {
+  ...cloudbaseOptions,
   auth: {
     storage: window.sessionStorage,
     storageKey: 'pet-login-audit-auth',

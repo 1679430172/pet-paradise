@@ -1,0 +1,16 @@
+{
+  "envId": "foolish-hummingbird-d2bl08f4f601",
+  "functions": [
+    {
+      "name": "pet-login",
+      "runtime": "Nodejs24.11",
+      "handler": "index.main",
+      "timeout": 3,
+      "memorySize": 1024,
+      "envVariables": {
+        "PET_LOGIN_SIGNING_KEY_BASE64": "{{env.PET_LOGIN_SIGNING_KEY_BASE64}}",
+        "PET_LOGIN_AUDIT_SECRET": "{{env.PET_LOGIN_AUDIT_SECRET}}"
+      }
+    }
+  ]
+}
