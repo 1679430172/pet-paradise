@@ -237,7 +237,7 @@ const featureOptions: { key: TenantFeature; icon: string; label: string; descrip
   { key: 'photo_checkin', icon: '📷', label: '照片打卡', description: '学生上传与老师审核奖励' },
   { key: 'shop', icon: '🛒', label: '宠物商城', description: '购买和更换宠物装扮' },
   { key: 'hanzi', icon: '📚', label: '识字探险', description: '汉字点读、抽认与字卡打印' },
-  { key: 'picture_game', icon: '✂', label: '图片切切乐', description: '滑动直线切割图片' },
+  { key: 'picture_game', icon: '✂', label: '图形切切乐', description: '滑动直线切割图片' },
   { key: 'geometry_game', icon: '◇', label: '几何切切乐', description: '平面图形切割与旋转' },
   { key: 'pinyin', icon: '🔤', label: '拼音探险', description: '拼音点读与两拼、三拼示范' },
 ]

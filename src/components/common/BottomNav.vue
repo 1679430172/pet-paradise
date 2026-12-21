@@ -10,7 +10,7 @@
     </router-link>
     <router-link v-if="auth.hasFeature('picture_game')" to="/picture-game" :class="{ active: route.name === 'picture-game' }">
       <span class="nav-icon" aria-hidden="true">✂</span>
-      <span>图片切切乐</span>
+      <span>图形切切乐</span>
     </router-link>
     <router-link v-if="auth.hasFeature('geometry_game')" to="/geometry-game" :class="{ active: route.name === 'geometry-game' }">
       <span class="nav-icon geometry-game-icon" aria-hidden="true"></span>

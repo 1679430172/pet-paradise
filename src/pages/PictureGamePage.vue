@@ -1,6 +1,6 @@
 <template>
   <div ref="fullscreenTarget" class="picture-game" :class="{ 'game-fullscreen': fullscreen }">
-    <h1>图片切切乐</h1>
+    <h1>图形切切乐</h1>
     <p>按住滑过图片，松开后切割。长按图片块可移动图片块，长按空白处可移动画布。</p>
     <div class="shape-picker">
       <strong>切换图形</strong>

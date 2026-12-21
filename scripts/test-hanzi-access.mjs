@@ -104,7 +104,7 @@ export async function testHanziAccess() {
       await dialog.getByText('增值功能', { exact: true }).waitFor()
       await hanziInput.waitFor({ state: 'attached' })
       assert.equal(await hanziInput.isChecked(), enabled)
-      for (const label of ['图片切切乐', '几何切切乐', '拼音探险']) {
+      for (const label of ['图形切切乐', '几何切切乐', '拼音探险']) {
         assert.ok(await dialog.getByLabel(new RegExp(label)).isChecked(), label)
       }
     }
