@@ -18,7 +18,14 @@ export interface Profile {
   created_at: string
 }
 
-export type TenantFeature = 'travel' | 'photo_checkin' | 'shop' | 'geometry_game' | 'picture_game' | 'pinyin'
+export const tenantFeatureKeys = ['travel', 'photo_checkin', 'shop', 'geometry_game', 'picture_game', 'pinyin', 'hanzi'] as const
+export type TenantFeature = typeof tenantFeatureKeys[number]
+
+export function tenantFeatureState(rows: { feature_key: string; enabled: boolean }[] | null = null) {
+  const enabled = new Set(rows?.filter(row => row.enabled === true).map(row => row.feature_key))
+  return Object.fromEntries(tenantFeatureKeys.map(key => [key, enabled.has(key)])) as Record<TenantFeature, boolean>
+}
+
 export type AnnouncementType = 'notice' | 'celebration' | 'reminder' | 'maintenance' | 'other'
 export interface AnnouncementSetting {
   id?: string
@@ -33,7 +40,6 @@ export interface AnnouncementSetting {
   end_at: string | null
   created_at?: string
 }
-export const tenantFeatureKeys: TenantFeature[] = ['travel', 'photo_checkin', 'shop', 'geometry_game', 'picture_game', 'pinyin']
 const USER_ID_KEY = 'pet_user_id'
 const SESSION_EXPIRES_KEY = 'pet_session_expires_at'
 const SESSION_DURATION_MS = 30 * 60 * 1000
@@ -53,7 +59,7 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<Profile | null>(null)
   const initialized = ref(false)
   const loading = ref(false)
-  const tenantFeatures = ref<Record<TenantFeature, boolean>>({ travel: false, photo_checkin: false, shop: false, geometry_game: false, picture_game: false, pinyin: false })
+  const tenantFeatures = ref(tenantFeatureState())
   const tenantFeaturesLoadedFor = ref<string | null>(null)
 
   const profile = computed(() => user.value)
@@ -132,15 +138,7 @@ export const useAuthStore = defineStore('auth', () => {
     // Keep the active tenant's menu stable until the refreshed permissions arrive.
     const { data, error } = await supabase.rpc('get_tenant_features', { p_tenant_id: id })
     if (!error && user.value && tenantId() === id) {
-      const enabled = new Set((data || []).filter((row: any) => row.enabled).map((row: any) => row.feature_key))
-      tenantFeatures.value = {
-        travel: enabled.has('travel'),
-        photo_checkin: enabled.has('photo_checkin'),
-        shop: enabled.has('shop'),
-        geometry_game: enabled.has('geometry_game'),
-        pinyin: enabled.has('pinyin'),
-        picture_game: enabled.has('picture_game'),
-      }
+      tenantFeatures.value = tenantFeatureState(data)
       tenantFeaturesLoadedFor.value = id
     }
     return { data: tenantFeatures.value, error }
@@ -411,7 +409,7 @@ export const useAuthStore = defineStore('auth', () => {
       }).catch(() => {})
     }
     user.value = null
-    tenantFeatures.value = { travel: false, photo_checkin: false, shop: false, geometry_game: false, picture_game: false, pinyin: false }
+    tenantFeatures.value = tenantFeatureState()
     tenantFeaturesLoadedFor.value = null
     localStorage.removeItem(USER_ID_KEY)
     localStorage.removeItem(SESSION_EXPIRES_KEY)

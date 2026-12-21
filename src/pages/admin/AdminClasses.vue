@@ -195,7 +195,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { tenantFeatureKeys, useAuthStore, type TenantFeature } from '../../stores/auth'
+import { tenantFeatureState, useAuthStore, type TenantFeature } from '../../stores/auth'
 
 interface TeacherItem {
   id: string
@@ -236,11 +236,12 @@ const featureOptions: { key: TenantFeature; icon: string; label: string; descrip
   { key: 'travel', icon: '🧳', label: '旅游', description: '旅行券、明信片和教师代管' },
   { key: 'photo_checkin', icon: '📷', label: '照片打卡', description: '学生上传与老师审核奖励' },
   { key: 'shop', icon: '🛒', label: '宠物商城', description: '购买和更换宠物装扮' },
+  { key: 'hanzi', icon: '📚', label: '识字探险', description: '汉字点读、抽认与字卡打印' },
   { key: 'picture_game', icon: '✂', label: '图片切切乐', description: '滑动直线切割图片' },
   { key: 'geometry_game', icon: '◇', label: '几何切切乐', description: '平面图形切割与旋转' },
   { key: 'pinyin', icon: '🔤', label: '拼音探险', description: '拼音点读与两拼、三拼示范' },
 ]
-const managedFeatures = reactive<Record<TenantFeature, boolean>>({ travel: false, photo_checkin: false, shop: false, geometry_game: false, picture_game: false, pinyin: false })
+const managedFeatures = reactive(tenantFeatureState())
 const featuresLoading = ref(false)
 const featureSaving = ref<TenantFeature | null>(null)
 const featureError = ref('')
@@ -348,12 +349,11 @@ function closeManage() {
 async function loadTenantFeatures(teacherId: string) {
   featuresLoading.value = true
   featureError.value = ''
-  tenantFeatureKeys.forEach(key => { managedFeatures[key] = false })
+  Object.assign(managedFeatures, tenantFeatureState())
   const result = await authStore.fetchManagedTenantFeatures(teacherId)
+  if (managingTeacher.value?.id !== teacherId) return
   if (result.error) featureError.value = '班级功能加载失败，请稍后重试。'
-  else (result.data || []).forEach((row: any) => {
-    if (tenantFeatureKeys.includes(row.feature_key)) managedFeatures[row.feature_key as TenantFeature] = row.enabled === true
-  })
+  else Object.assign(managedFeatures, tenantFeatureState(result.data))
   featuresLoading.value = false
 }
 

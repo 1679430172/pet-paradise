@@ -30,6 +30,7 @@ const teacherItems: { icon?: string; label: string; route: string; feature?: Ten
   { icon: '📋', label: '任务', route: '/teacher/tasks' },
   { icon: '📖', label: '日记', route: '/teacher/diary' },
   { icon: '📷', label: '打卡', route: '/teacher/checkins', feature: 'photo_checkin' },
+  { icon: '📚', label: '识字探险', route: '/teacher/hanzi', feature: 'hanzi' },
   { icon: '✂', label: '图片切切乐', route: '/teacher/picture-game', feature: 'picture_game' },
   { label: '几何切切乐', route: '/teacher/geometry-game', feature: 'geometry_game' },
   { icon: '🔤', label: '拼音探险', route: '/teacher/pinyin', feature: 'pinyin' },
@@ -89,5 +90,15 @@ function isActive(path: string) {
 
 .nav-label {
   font-weight: 500;
+}
+
+@media (max-width: 1023px) {
+  .teacher-nav { overflow-x: auto; }
+  .teacher-nav-item {
+    flex: 1 0 auto;
+    min-width: 44px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
 }
 </style>

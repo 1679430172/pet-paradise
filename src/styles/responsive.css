@@ -113,6 +113,12 @@
   #app .app-shell .search-bar { max-width: 560px; }
 }
 
+/* Keep multi-character menu labels on one line above the study controls. */
+@media (max-width: 1023px) {
+  .hanzi-page + .bottom-nav { overflow-x: auto; justify-content: flex-start; }
+  .hanzi-page + .bottom-nav a { min-width: 44px; flex: 1 0 auto; padding-inline: 6px; white-space: nowrap; }
+}
+
 /* Computers: a persistent sidebar replaces the bottom bar. */
 @media (min-width: 1024px) {
   #app .app-shell.has-navigation { padding-left: var(--sidebar-width); }

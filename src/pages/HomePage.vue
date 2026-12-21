@@ -1,10 +1,17 @@
 <template>
   <div class="page home-page">
-    <RouterLink v-if="authStore.hasFeature('pinyin')" class="pinyin-entry card" to="/pinyin">
-      <span class="pinyin-entry-icon" aria-hidden="true">ā</span>
-      <span><strong>拼音探险</strong><small>选一课，点一点，听发音</small></span>
-      <span aria-hidden="true">›</span>
-    </RouterLink>
+    <nav v-if="authStore.hasFeature('hanzi') || authStore.hasFeature('pinyin')" class="learning-entries" aria-label="学习探险">
+      <RouterLink v-if="authStore.hasFeature('hanzi')" class="learning-entry hanzi-entry card" to="/hanzi">
+        <span class="learning-icon" aria-hidden="true">字</span>
+        <span><strong>识字探险</strong><small>看字卡，听读音，练组词</small></span>
+        <span aria-hidden="true">›</span>
+      </RouterLink>
+      <RouterLink v-if="authStore.hasFeature('pinyin')" class="learning-entry card" to="/pinyin">
+        <span class="learning-icon" aria-hidden="true">ā</span>
+        <span><strong>拼音探险</strong><small>选一课，点一点，听发音</small></span>
+        <span aria-hidden="true">›</span>
+      </RouterLink>
+    </nav>
     <p v-if="route.query.featureUnavailable" class="feature-unavailable" role="status">本班级尚未开通该功能，请联系管理员。</p>
     <div v-if="petStore.loading && petStore.pets.length === 0" class="loading">
       <span class="animate-bounce">🐾</span>
@@ -227,18 +234,23 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.pinyin-entry {
+.learning-entries {
   grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.learning-entry {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 12px;
-  margin-bottom: 12px;
   color: #244c40;
   background: #edf8ee;
   text-decoration: none;
 }
-.pinyin-entry-icon {
+.learning-icon {
   display: grid;
   place-items: center;
   width: 42px;
@@ -247,7 +259,9 @@ onMounted(async () => {
   background: #cdebd7;
   font-size: 26px;
 }
-.pinyin-entry small { display: block; }
+.learning-entry small { display: block; }
+.hanzi-entry { color: #813854; background: #fff1f5; }
+.hanzi-entry .learning-icon { background: #ffdce8; font-family: KaiTi, STKaiti, serif; }
 .feature-unavailable { margin:0 0 16px; padding:12px 14px; border-radius:10px; color:#805d22; background:#fff3d6; }
 .loading {
   display: flex;
