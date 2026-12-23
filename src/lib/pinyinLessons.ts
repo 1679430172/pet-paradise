@@ -1,10 +1,9 @@
+import { twoPartExamples, threePartExamples, wholeExamples, type PinyinExample } from '../data/pinyin'
+
 type SoundGroup = { title?: string; sounds: string[] }
-type Blend =
-  | [initial: string, final: string]
-  | [initial: string, medial: string, final: string]
 type Lesson =
   | { title: string; category: string; soundGroups: SoundGroup[] }
-  | { title: string; category: string; blends: Blend[] }
+  | { title: string; category: string; examples: PinyinExample[] }
 
 export const pinyinLessons: Lesson[] = [
   {
@@ -45,74 +44,27 @@ export const pinyinLessons: Lesson[] = [
     ],
   },
   {
-    title: '声母 + 韵母', category: '两拼',
-    blends: [
-      ['b', 'ā'], ['p', 'á'], ['m', 'ǎ'], ['f', 'ā'],
-      ['d', 'à'], ['t', 'ī'], ['n', 'á'], ['l', 'ù'],
-      ['g', 'ē'], ['k', 'āi'], ['h', 'ǎo'], ['m', 'āo'],
-      ['sh', 'ān'], ['m', 'én'], ['f', 'ēng'], ['c', 'ǎo'],
-      ['b', 'ó'], ['b', 'ǐ'], ['b', 'ù'], ['b', 'ái'],
-      ['b', 'ēi'], ['b', 'ǎo'], ['b', 'àn'], ['b', 'ēn'],
-      ['p', 'ō'], ['p', 'í'], ['p', 'ái'], ['p', 'ēi'],
-      ['p', 'ǎo'], ['p', 'án'], ['p', 'éng'], ['m', 'ò'],
-      ['m', 'ǐ'], ['m', 'ù'], ['m', 'ǎi'], ['m', 'éi'],
-      ['m', 'áng'], ['m', 'èng'], ['f', 'ú'], ['f', 'ēi'],
-      ['f', 'án'], ['f', 'ěn'], ['f', 'ǎng'], ['d', 'ī'],
-      ['d', 'ú'], ['d', 'ài'], ['d', 'āo'], ['d', 'ěng'],
-      ['t', 'ā'], ['t', 'ú'], ['t', 'ái'], ['t', 'áo'],
-      ['t', 'áng'], ['t', 'éng'], ['n', 'ǐ'], ['n', 'ù'],
-      ['n', 'ǎi'], ['n', 'án'], ['n', 'éng'], ['l', 'í'],
-      ['l', 'ǜ'], ['l', 'ái'], ['l', 'ǎo'], ['l', 'éng'],
-      ['g', 'ǎi'], ['g', 'āo'], ['g', 'ēn'], ['k', 'ě'],
-      ['k', 'ǒu'], ['k', 'ān'], ['k', 'ēng'], ['h', 'é'],
-      ['h', 'ǎi'], ['h', 'ēi'], ['h', 'àn'], ['j', 'ī'],
-      ['q', 'ǐ'], ['x', 'ì'], ['zh', 'á'], ['zh', 'ǔ'],
-      ['zh', 'ǎo'], ['ch', 'ē'], ['ch', 'ū'], ['ch', 'éng'],
-      ['sh', 'é'], ['sh', 'ǒu'], ['sh', 'àng'], ['r', 'è'],
-      ['r', 'én'], ['r', 'òu'], ['z', 'ǎo'], ['z', 'ǒu'],
-      ['c', 'ài'], ['c', 'éng'], ['s', 'ān'], ['s', 'òng'],
-    ],
+    title: '声母 + 韵母', category: '两拼', examples: twoPartExamples,
   },
   {
-    title: '声母 + 介母 + 韵母', category: '三拼',
-    blends: [
-      ['g', 'u', 'ā'], ['k', 'u', 'ā'], ['h', 'u', 'ā'],
-      ['d', 'u', 'ǒ'], ['h', 'u', 'ǒ'], ['g', 'u', 'ǒ'],
-      ['j', 'i', 'ā'], ['q', 'i', 'ā'], ['x', 'i', 'ā'],
-      ['l', 'i', 'ǎng'], ['x', 'i', 'āng'], ['h', 'u', 'áng'],
-      ['zh', 'u', 'ā'], ['sh', 'u', 'ā'],
-      ['g', 'u', 'à'], ['g', 'u', 'ō'], ['g', 'u', 'ò'],
-      ['g', 'u', 'āi'], ['g', 'u', 'ài'], ['g', 'u', 'ān'],
-      ['g', 'u', 'ǎn'], ['g', 'u', 'àng'], ['g', 'u', 'āng'],
-      ['k', 'u', 'āi'], ['k', 'u', 'ài'], ['k', 'u', 'ān'],
-      ['k', 'u', 'ǎn'], ['k', 'u', 'àng'], ['k', 'u', 'ò'],
-      ['h', 'u', 'á'], ['h', 'u', 'à'], ['h', 'u', 'ái'],
-      ['h', 'u', 'ài'], ['h', 'u', 'ān'], ['h', 'u', 'àn'],
-      ['h', 'u', 'āng'], ['h', 'u', 'ǎng'], ['h', 'u', 'ò'],
-      ['d', 'u', 'ō'], ['d', 'u', 'ò'], ['d', 'u', 'ān'],
-      ['d', 'u', 'ǎn'], ['d', 'u', 'àn'], ['t', 'u', 'ō'],
-      ['t', 'u', 'ǒ'], ['t', 'u', 'ò'], ['t', 'u', 'án'],
-      ['n', 'u', 'ǎn'], ['n', 'u', 'ò'], ['l', 'u', 'án'],
-      ['l', 'u', 'àn'], ['l', 'u', 'ó'], ['l', 'u', 'ò'],
-      ['zh', 'u', 'ǎ'], ['zh', 'u', 'ō'], ['zh', 'u', 'ó'],
-      ['zh', 'u', 'ān'], ['zh', 'u', 'ǎn'], ['zh', 'u', 'āng'],
-      ['zh', 'u', 'àng'], ['ch', 'u', 'ān'], ['ch', 'u', 'án'],
-      ['ch', 'u', 'ō'], ['ch', 'u', 'āng'], ['ch', 'u', 'áng'],
-      ['sh', 'u', 'āi'], ['sh', 'u', 'ài'], ['sh', 'u', 'ān'],
-      ['sh', 'u', 'āng'], ['sh', 'u', 'ǒ'], ['sh', 'u', 'ō'],
-      ['r', 'u', 'ǎn'], ['r', 'u', 'ò'], ['z', 'u', 'ān'],
-      ['z', 'u', 'ò'], ['c', 'u', 'ān'], ['c', 'u', 'ò'],
-      ['s', 'u', 'ān'], ['s', 'u', 'àn'], ['s', 'u', 'ǒ'],
-      ['j', 'i', 'ǎ'], ['j', 'i', 'à'], ['j', 'i', 'ē'],
-      ['j', 'i', 'ě'], ['j', 'i', 'āo'], ['j', 'i', 'ǎo'],
-      ['j', 'i', 'ān'], ['j', 'i', 'àn'], ['j', 'i', 'āng'],
-      ['q', 'i', 'ē'], ['q', 'i', 'è'], ['q', 'i', 'áo'],
-      ['q', 'i', 'ǎo'], ['q', 'i', 'ān'], ['q', 'i', 'án'],
-      ['q', 'i', 'āng'], ['x', 'i', 'á'], ['x', 'i', 'à'],
-      ['x', 'i', 'ē'], ['x', 'i', 'è'], ['x', 'i', 'ǎo'],
-      ['x', 'i', 'ān'], ['x', 'i', 'àn'], ['x', 'i', 'ǎng'],
-      ['d', 'i', 'ǎn'], ['t', 'i', 'ān'], ['n', 'i', 'án'],
-      ['n', 'i', 'ǎo'], ['l', 'i', 'án'], ['l', 'i', 'àng'],
-    ],
+    title: '声母 + 介母 + 韵母', category: '三拼', examples: threePartExamples,
+  },
+  {
+    title: '整体认读音节', category: '整体认读', examples: wholeExamples,
   },
 ]
+
+// 每课独立抽取，切换课程保留本轮剩余的音节。下一轮的首题避开上一轮的末题。
+export function createPinyinDraw(examples: PinyinExample[]) {
+  let remaining: PinyinExample[] = []
+  let previous: PinyinExample | undefined
+  return () => {
+    if (!remaining.length) remaining = examples.slice()
+    let index = Math.floor(Math.random() * remaining.length)
+    if (remaining[index] === previous && remaining.length > 1) {
+      index = (index + 1 + Math.floor(Math.random() * (remaining.length - 1))) % remaining.length
+    }
+    previous = remaining.splice(index, 1)[0]
+    return previous
+  }
+}

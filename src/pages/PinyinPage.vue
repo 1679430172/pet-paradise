@@ -27,7 +27,9 @@
             <span class="lesson-number" :aria-label="'第 ' + (index + 1) + ' 课'">{{ index + 1 }}</span>
             <span class="lesson-label">
               <strong>{{ item.title }}</strong>
-              <small>{{ item.category }}</small>
+              <small>
+                {{ item.category }}<template v-if="'examples' in item"> · {{ item.examples.length }} 个音节</template>
+              </small>
             </span>
           </button>
         </div>
@@ -53,10 +55,11 @@
         </div>
 
         <template v-if="blend">
-          <p>{{ lesson.title }}，合起来读成一个音节。</p>
+          <p v-if="blend.parts.length">{{ lesson.title }}，合起来读成一个音节。</p>
+          <p v-else>看清声调，直接读出整个音节，再读一读例词。</p>
           <div class="blend-demo">
-            <div class="blend" aria-live="polite">
-              <div class="blend-parts">
+            <div class="blend" aria-live="polite" aria-atomic="true">
+              <div v-if="blend.parts.length" class="blend-parts">
                 <template v-for="(part, index) in blend.parts" :key="index">
                   <span v-if="index > 0" class="blend-symbol" aria-hidden="true">+</span>
                   <div class="blend-tile">
@@ -73,8 +76,9 @@
                 </template>
               </div>
               <div class="blend-merge">
-                <span class="blend-symbol" aria-hidden="true">→</span>
+                <span v-if="blend.parts.length" class="blend-symbol" aria-hidden="true">→</span>
                 <div class="blend-tile blend-result">
+                  <small>音节 · {{ toneName(blend.pinyin) }}</small>
                   <button
                     type="button"
                     class="pinyin-ruled pinyin-tile"
@@ -85,6 +89,10 @@
                   ><PinyinGlyph :pinyin="blend.pinyin" /></button>
                 </div>
               </div>
+              <p class="blend-example">
+                <strong>{{ blend.char }}</strong>
+                <span>{{ blend.word }}</span>
+              </p>
             </div>
             <button type="button" class="shuffle-button" @click="shuffleBlend">
               <span aria-hidden="true">↻</span> 随机换一个
@@ -110,6 +118,12 @@
             <section class="study-pronunciation">
               <h4>{{ selected.key === 'blend' ? '拼读提示' : '发音提示' }}</h4>
               <p>{{ pronunciation }}</p>
+              <div v-if="relatedWords.length" class="practice-words">
+                <span>读一读</span>
+                <ruby v-for="[first, second, word] in relatedWords" :key="word">
+                  {{ word[0] }}<rt>{{ displayPinyin(first) }}</rt>{{ word[1] }}<rt>{{ displayPinyin(second) }}</rt>
+                </ruby>
+              </div>
             </section>
             <section class="study-writing">
               <h4>四线三格书写</h4>
@@ -141,12 +155,15 @@
               </div>
             </section>
             <section v-if="toneExamples.length" class="study-tones">
-              <h4>四声示范</h4>
-              <p v-if="toneSyllable">用音节 {{ toneSyllable }} 练习四声。</p>
+              <h4>{{ toneSyllable ? '声调与例词' : '四声示范' }}</h4>
               <div class="study-samples tone-samples">
-                <div v-for="(tone, index) in toneExamples" :key="tone">
-                  <span class="pinyin-ruled" role="img" :aria-label="tone"><PinyinGlyph :pinyin="tone" /></span>
-                  <small>{{ ['一声', '二声', '三声', '四声'][index] }}</small>
+                <div v-for="{ pinyin, example } in toneExamples" :key="pinyin">
+                  <span class="pinyin-ruled" role="img" :aria-label="pinyin"><PinyinGlyph :pinyin="pinyin" /></span>
+                  <small>{{ toneName(pinyin) }}</small>
+                  <template v-if="example">
+                    <strong>{{ example.char }}</strong>
+                    <small>{{ example.word }}</small>
+                  </template>
                 </div>
               </div>
             </section>
@@ -158,11 +175,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, shallowRef } from 'vue'
 import PinyinGlyph from '../components/common/PinyinGlyph.vue'
+import { practiceWords, twoPartExamples, type PinyinExample } from '../data/pinyin'
 import { getPetImage } from '../lib/constants'
 import { pinyinDetails, pinyinTones, unmarkedPinyin } from '../lib/pinyinDetails'
-import { pinyinLessons } from '../lib/pinyinLessons'
+import { createPinyinDraw, pinyinLessons } from '../lib/pinyinLessons'
 import { pinyinStrokeOrder } from '../lib/pinyinStrokeOrder'
 import { useAuthStore } from '../stores/auth'
 
@@ -187,18 +205,13 @@ try {
 }
 const lesson = computed(() => pinyinLessons[current.value]!)
 const soundGroups = computed(() => 'soundGroups' in lesson.value ? lesson.value.soundGroups : [])
-const blendIndex = ref(-1)
-const blend = computed(() => {
-  if (!('blends' in lesson.value)) return
-  const parts = lesson.value.blends[blendIndex.value]
-  if (!parts) return
-  return { parts, pinyin: parts.join('') }
-})
+const draws = pinyinLessons.map(item => 'examples' in item ? createPinyinDraw(item.examples) : undefined)
+const blend = shallowRef<PinyinExample>()
 const selected = ref<{ key: string; pinyin: string }>()
 const detailDialog = ref<HTMLDialogElement>()
 const soundDetail = computed(() => selected.value && pinyinDetails[unmarkedPinyin(selected.value.pinyin)])
 const detailKind = computed(() => {
-  if (selected.value?.key === 'blend') return '音节'
+  if (selected.value?.key === 'blend') return blend.value?.parts.length ? '音节' : '整体认读音节'
   if (selected.value?.key === 'part-0') return '声母'
   if (selected.value?.key.startsWith('part-')) {
     return blend.value?.parts.length === 3 && selected.value.key === 'part-1' ? '介母' : '韵母'
@@ -207,22 +220,34 @@ const detailKind = computed(() => {
 })
 const pronunciation = computed(() => {
   if (selected.value?.key === 'blend' && blend.value) {
-    return '先分开读 ' + blend.value.parts.join('、') + '，再连成一个音节 ' + blend.value.pinyin + '。'
+    const { parts, pinyin, char, word } = blend.value
+    if (toneName(pinyin) === '轻声') return `读“${word}”时，第二个字“${char}”读轻声，读得轻一些、短一些。`
+    if (!parts.length) return `这是整体认读音节，直接读 ${pinyin}，如“${word}”的“${char}”。`
+    const spelling = parts.join('') !== pinyin ? 'ü 和 j、q、x 相拼时，写成音节要去掉两点。' : ''
+    return `先分开读 ${parts.join('、')}，再连成一个音节 ${pinyin}。${spelling}`
   }
   return soundDetail.value?.pronunciation
 })
+const relatedWords = computed(() => selected.value?.key === 'blend'
+  ? practiceWords.filter(([first, second]) => first === selected.value?.pinyin || second === selected.value?.pinyin)
+  : [])
 const toneSyllable = computed(() => {
-  if (!selected.value || !['声母', '隔音字母'].includes(detailKind.value)) return
-  const initial = selected.value.pinyin
-  if (initial === 'y' || initial === 'w') return initial + 'a'
-
-  for (const item of pinyinLessons) {
-    if (!('blends' in item)) continue
-    const example = item.blends.find(parts => parts[0] === initial)
-    if (example) return unmarkedPinyin(example.join(''))
-  }
+  if (!selected.value) return
+  if (selected.value.key === 'blend') return unmarkedPinyin(selected.value.pinyin)
+  if (!['声母', '隔音字母'].includes(detailKind.value)) return
+  const example = twoPartExamples.find(item => item.parts[0] === selected.value?.pinyin)
+  if (example) return unmarkedPinyin(example.pinyin)
 })
-const toneExamples = computed(() => selected.value ? pinyinTones(toneSyllable.value ?? selected.value.pinyin) : [])
+const toneExamples = computed(() => {
+  if (!selected.value) return []
+  const tones = pinyinTones(toneSyllable.value ?? selected.value.pinyin)
+  if (!toneSyllable.value) return tones.map(pinyin => ({ pinyin, example: undefined }))
+  const examples = selected.value.key === 'blend' && 'examples' in lesson.value ? lesson.value.examples : twoPartExamples
+  return [...tones, toneSyllable.value].flatMap(pinyin => {
+    const example = examples.find(item => item.pinyin === pinyin)
+    return example ? [{ pinyin, example }] : []
+  })
+})
 const writingBreakdown = computed(() => {
   if (!selected.value) return []
   const glyphs = [...selected.value.pinyin.normalize('NFC')]
@@ -245,6 +270,10 @@ const writingHint = computed(() => {
 })
 shuffleBlend()
 
+function toneName(pinyin: string) {
+  return ['一声', '二声', '三声', '四声'][pinyinTones(pinyin).indexOf(pinyin)] ?? '轻声'
+}
+
 function displayPinyin(pinyin: string) {
   return pinyin.normalize('NFD').replaceAll('a', 'ɑ').normalize('NFC')
 }
@@ -261,7 +290,6 @@ function closeDetail() {
 
 function selectLesson(index: number) {
   current.value = index
-  blendIndex.value = -1
   shuffleBlend()
   try {
     localStorage.setItem(storageKey, String(index))
@@ -271,13 +299,7 @@ function selectLesson(index: number) {
 }
 
 function shuffleBlend() {
-  if (!('blends' in lesson.value)) return
-
-  const count = lesson.value.blends.length
-  const previous = blendIndex.value
-  const canExcludePrevious = previous >= 0 && count > 1
-  const next = Math.floor(Math.random() * (count - Number(canExcludePrevious)))
-  blendIndex.value = canExcludePrevious && next >= previous ? next + 1 : next
+  blend.value = draws[current.value]?.()
 }
 </script>
 
@@ -362,7 +384,6 @@ function shuffleBlend() {
 .sound-grid-six { grid-template-columns: repeat(3, minmax(0, var(--cell-width))); }
 .sound-group + .sound-group { margin-top: 20px; }
 .sound-group h3 { margin: 0 0 10px; font-size: 1.05rem; color: var(--purple); }
-.blend-tile { display: grid; gap: 6px; padding: 8px; text-align: center; }
 .pinyin-ruled {
   --rule: #a59ab2;
   --line: linear-gradient(var(--rule), var(--rule));
@@ -412,6 +433,10 @@ function shuffleBlend() {
 }
 .study-card section { padding: 12px; border-radius: 12px; background: #fff; }
 .study-card .study-pronunciation { background: #fff6da; }
+.practice-words { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 12px; }
+.practice-words span { font-size: .9rem; color: var(--purple); }
+.practice-words ruby { font-size: 1.35rem; }
+.practice-words rt { padding-inline: 3px; font: 400 .92rem Arial, sans-serif; color: var(--purple); }
 .study-card h4 { margin: 0 0 8px; color: var(--purple); }
 .study-card p, .study-card ol { margin: 0; line-height: 1.65; }
 .study-card ol { padding-inline-start: 1.5em; }
@@ -420,8 +445,8 @@ function shuffleBlend() {
 .study-samples .pinyin-ruled { width: 2.3em; color: var(--purple); }
 .study-writing .study-samples .pinyin-ruled { width: 3.5em; }
 .study-samples small { display: block; margin-top: 4px; }
-.tone-samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.study-tones p + .tone-samples { margin-top: 8px; }
+.tone-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); }
+.tone-samples strong { display: block; margin-top: 4px; font-size: 1.3rem; color: var(--purple); }
 .tone-samples .pinyin-ruled { width: 100%; font-size: clamp(1.5rem, 4vw, 2.35rem); }
 @media (max-width: 540px) {
   .tone-samples { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -453,30 +478,68 @@ function shuffleBlend() {
 .pinyin-page :is(button, a, summary):focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
 .blend-demo {
   display: grid;
+  container-type: inline-size;
   justify-items: center;
   gap: 18px;
   margin-top: 16px;
   padding: clamp(12px, 4vw, 32px);
 }
 .blend, .blend-parts, .blend-merge { display: flex; align-items: flex-start; justify-content: center; gap: 8px; }
-.blend { flex-wrap: wrap; column-gap: 12px; row-gap: 14px; max-width: 100%; }
-.blend-tile { min-width: clamp(52px, 9vw, 92px); }
+.blend {
+  --glyph-size: clamp(1.75rem, 10cqi, 2.75rem);
+  flex-wrap: wrap;
+  width: 100%;
+  row-gap: 14px;
+}
+.blend-parts { flex: 1; min-width: 0; }
+.blend-merge { width: clamp(220px, 33%, 330px); }
+.blend-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+  padding: 8px clamp(4px, 1.5cqi, 8px);
+  text-align: center;
+}
+.blend-tile .pinyin-ruled { font-size: var(--glyph-size); }
 .blend-tile small { font-size: .75rem; line-height: 1.25rem; }
 .blend-symbol {
   align-self: flex-start;
-  margin-top: calc(1.25rem + 14px + .81 * clamp(1.75rem, 5vw, 2.75rem));
+  margin-top: calc(1.25rem + 14px + .81 * var(--glyph-size));
   transform: translateY(-50%);
   color: var(--purple);
   font-size: 1.15rem;
 }
-.blend-result { min-width: clamp(100px, 15vw, 145px); padding-top: calc(1.25rem + 14px); }
+@container (max-width: 580px) {
+  .blend-parts { flex-basis: 100%; gap: 4px; }
+  .blend-merge { width: min(100%, 320px); }
+}
+.blend-example {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  font-size: 1.3rem;
+}
+.blend-example strong {
+  display: grid;
+  place-items: center;
+  width: 1.8em;
+  height: 1.8em;
+  background: var(--lavender);
+  color: var(--purple);
+  border-radius: 14px;
+  font-size: 1.8rem;
+}
 .shuffle-button { min-height: 44px; padding: 9px 15px; border: 1px solid #7b56b2; border-radius: 14px; background: var(--purple); color: #fff; font-weight: 700; cursor: pointer; }
 @media (max-width: 650px) {
   .pinyin-header { margin-bottom: 16px; border-radius: 24px; }
   .pinyin-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .lesson-options { grid-auto-flow: column; grid-auto-columns: minmax(134px, 42%); overflow-x: auto; padding: 4px; }
+  .lesson-options { grid-auto-flow: column; grid-auto-columns: minmax(156px, 42%); overflow-x: auto; padding: 4px; }
   .sound-grid { --cell-width: 96px; grid-template-columns: repeat(2, minmax(0, var(--cell-width))); gap: 24px 8px; }
-  .blend-demo { padding-inline: 0; }
-  .blend-parts { gap: 4px; }
+  .blend-demo { padding-inline: 0; scroll-margin-bottom: 110px; }
 }
 </style>
