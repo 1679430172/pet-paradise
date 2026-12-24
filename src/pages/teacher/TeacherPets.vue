@@ -7,6 +7,7 @@
       <div class="page-actions">
         <button v-if="!classroomMode" class="btn btn-secondary" @click="enterClassroom">课堂大屏</button>
         <template v-else>
+          <FestivalGift placement="classroom" />
           <select v-model="classroomDensity" class="form-input density-select" aria-label="卡片大小"><option :value="180">紧凑</option><option :value="230">标准</option><option :value="300">大字</option></select>
           <button class="btn btn-secondary" @click="toggleFullscreen">{{ fullscreen ? '退出全屏' : '全屏显示' }}</button>
           <button class="btn btn-secondary" @click="exitClassroom">返回普通视图</button>
@@ -355,6 +356,7 @@
 <script setup lang="ts">
 import { isPetTravelling } from '../../lib/petTravel'
 import TeacherTravelDialog from '../../components/teacher/TeacherTravelDialog.vue'
+import FestivalGift from '../../components/festival/FestivalGift.vue'
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'

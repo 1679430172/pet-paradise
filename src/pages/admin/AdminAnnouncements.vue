@@ -1,28 +1,66 @@
 <template>
   <div class="admin-page announcements-page">
     <header class="admin-header">
-      <div><span class="eyebrow">ADMIN CONSOLE</span><h1>公告管理</h1><p>发布登录弹窗，并查看最近的公告记录</p></div>
+      <div><span class="eyebrow">ADMIN CONSOLE</span><h1>公告管理</h1><p>发布公告和节日祝福，查看最近的发布记录</p></div>
       <button class="logout-btn" @click="handleLogout">退出</button>
     </header>
 
     <section class="announcement-card card">
       <div class="announcement-heading">
-        <div><span class="eyebrow">NEW ANNOUNCEMENT</span><h2>新增公告</h2><p>新增后不会覆盖已有公告；启用且已到开始时间的公告会在用户登录后依次展示。</p></div>
+        <div><span class="eyebrow">NEW ANNOUNCEMENT</span><h2>新增公告</h2><p>普通公告在登录后依次展示。选择「庆祝」可以附上互动祝福页。</p></div>
       </div>
       <div class="announcement-types" aria-label="公告类型">
-        <button v-for="option in announcementTypes" :key="option.value" type="button" :class="{ active: announcementForm.type === option.value }" @click="announcementForm.type = option.value">
+        <button v-for="option in announcementTypes" :key="option.value" type="button" :class="{ active: announcementForm.type === option.value }" :aria-pressed="announcementForm.type === option.value" @click="announcementForm.type = option.value">
           <span>{{ option.icon }}</span><b>{{ option.label }}</b><small>{{ option.description }}</small>
         </button>
       </div>
       <div class="announcement-form">
-        <div class="form-side">
-          <label><span>公告标题</span><input v-model="announcementForm.title" class="form-input" maxlength="50" placeholder="例如：本周活动通知" /><small>{{ announcementForm.title.length }} / 50</small></label>
-          <div class="schedule-fields">
-          <div class="schedule-field"><span>开始时间 <i>可选</i></span><DateTimePicker v-model="announcementForm.startAt" label="开始时间" placeholder="选择开始时间" default-time="00:00" /><small>不设置则立即生效</small></div>
-          <div class="schedule-field"><span>自动结束时间 <i>可选</i></span><DateTimePicker v-model="announcementForm.endAt" label="自动结束时间" placeholder="选择结束时间" default-time="23:59" /><small>留空则持续展示，直至手动关闭</small></div>
+        <div v-if="announcementForm.type === 'celebration'" class="festival-fields">
+          <label>
+            <span>节日页面 <i>可选</i></span>
+            <select v-model="announcementForm.festivalKey" class="form-input">
+              <option value="">普通庆祝（纯文字）</option>
+              <option v-for="festival in festivals" :key="festival.key" :value="festival.key">{{ festival.icon }} {{ festival.name }}</option>
+            </select>
+          </label>
+          <label v-if="selectedFestival">
+            <span>展示方式</span>
+            <select v-model="announcementForm.displayMode" class="form-input">
+              <option value="invite">首次提醒并保留入口</option>
+              <option value="entry">仅显示入口</option>
+            </select>
+          </label>
+          <div v-if="selectedFestival" class="festival-info">
+            <p>{{ announcementForm.displayMode === 'invite' ? '首次提醒时，用户可以选择打开或稍后再看。' : '用户可自行打开祝福页，不弹出提醒。' }}活动期间可反复查看。预览使用示例称呼。</p>
+            <button
+              type="button"
+              class="read-link"
+              :disabled="contentTooLong"
+              @click="openPreview(selectedFestival.key, announcementForm.content, announcementForm.teachersOnly)"
+            >预览祝福页</button>
           </div>
         </div>
-        <label class="content-field"><span>公告内容</span><textarea v-model="announcementForm.content" class="form-input" maxlength="1000" rows="6" placeholder="请输入公告内容"></textarea><small>{{ announcementForm.content.length }} / 1000</small></label>
+        <div class="form-side">
+          <label><span>公告标题</span><input v-model="announcementForm.title" class="form-input" maxlength="50" :placeholder="selectedFestival ? '写一句邀请大家打开祝福的话' : '例如：本周活动通知'" /><small>{{ announcementForm.title.length }} / 50</small></label>
+          <div class="schedule-fields">
+          <div class="schedule-field"><span>开始时间 <i>可选</i></span><DateTimePicker v-model="announcementForm.startAt" label="开始时间" placeholder="选择开始时间" default-time="00:00" /><small>不设置则立即生效</small></div>
+          <div class="schedule-field"><span>自动结束时间 <i>可选</i></span><DateTimePicker v-model="announcementForm.endAt" label="自动结束时间" placeholder="选择结束时间" default-time="23:59" /><small>{{ selectedFestival ? '建议设置结束时间，到期自动隐藏入口' : '留空则持续展示，直至手动关闭' }}</small></div>
+          </div>
+        </div>
+        <label class="content-field">
+          <span>{{ selectedFestival ? '祝福语' : '公告内容' }}</span>
+          <textarea
+            v-model="announcementForm.content"
+            class="form-input"
+            :maxlength="contentLimit"
+            :aria-invalid="contentTooLong"
+            rows="6"
+            :placeholder="selectedFestival ? '这段话会显示在祝福页上，称呼会自动添加' : '请输入公告内容'"
+          ></textarea>
+          <small :class="{ 'length-error': contentTooLong }">
+            <template v-if="contentTooLong">请缩短至 {{ contentLimit }} 字以内 · </template>{{ announcementForm.content.length }} / {{ contentLimit }}
+          </small>
+        </label>
         <label>
           <span>推送范围</span>
           <select v-model="announcementForm.scope" class="form-input">
@@ -69,14 +107,32 @@
     </section>
 
     <section class="history-card card">
-      <div class="history-heading"><div><span class="eyebrow">HISTORY</span><h2>历史记录</h2></div><span>最近 {{ announcementHistory.length }} 条</span></div>
+      <div class="history-heading"><div><span class="eyebrow">HISTORY</span><h2>历史记录</h2></div><span v-if="!historyLoading && !historyError">最近 {{ announcementHistory.length }} 条</span></div>
       <div v-if="historyLoading" class="history-empty">正在加载...</div>
+      <div v-else-if="historyError" class="history-empty history-error" role="alert">
+        <span>{{ historyError }}</span>
+        <button class="read-link" type="button" @click="loadAnnouncementHistory">重试</button>
+      </div>
       <div v-else-if="announcementHistory.length === 0" class="history-empty">还没有发布记录</div>
       <div v-else class="history-list">
         <article v-for="item in announcementHistory" :key="item.id">
-          <span class="history-icon">{{ announcementTypeMeta(item.type).icon }}</span>
-          <div class="history-content"><strong>{{ item.title }}</strong><p>{{ item.content }}</p><small><span>{{ audienceLabel(item) }}</span><span>发布于 {{ formatDateTime(item.created_at) }}</span><span>{{ item.start_at ? `开始于 ${formatDateTime(item.start_at)}` : '立即生效' }}</span><span>{{ item.end_at ? `结束于 ${formatDateTime(item.end_at)}` : '长期展示' }}</span></small></div>
+          <span class="history-icon">{{ getFestival(item.festival_key)?.icon ?? announcementTypeMeta(item.type).icon }}</span>
+          <div class="history-content">
+            <strong>{{ item.title }}</strong>
+            <p>{{ item.content }}</p>
+            <small>
+              <span v-if="item.festival_key" class="festival-label">
+                {{ getFestival(item.festival_key)?.name ?? '节日页面不可用' }} · {{ item.display_mode === 'entry' ? '仅显示入口' : '首次提醒并保留入口' }}
+              </span>
+              <span v-else>{{ announcementTypeMeta(item.type).label }}</span>
+              <span>{{ audienceLabel(item) }}</span>
+              <span>发布于 {{ formatDateTime(item.created_at) }}</span>
+              <span>{{ item.start_at ? `开始于 ${formatDateTime(item.start_at)}` : '立即生效' }}</span>
+              <span>{{ item.end_at ? `结束于 ${formatDateTime(item.end_at)}` : '长期展示' }}</span>
+            </small>
+          </div>
           <div class="history-actions">
+            <button v-if="item.festival_key && getFestival(item.festival_key)" class="read-link" type="button" @click="openPreview(item.festival_key, item.content, item.teachers_only)">预览</button>
             <button class="read-link" type="button" @click="openReadReceipts(item)">查看已读</button>
             <span class="history-status" :class="announcementStatus(item).className">{{ announcementStatus(item).label }}</span>
             <label class="switch compact" :class="{ disabled: announcementTogglingId === item.id || announcementStatus(item).className === 'expired' }">
@@ -87,6 +143,13 @@
         </article>
       </div>
     </section>
+    <FestivalViewer
+      v-if="preview"
+      :festival-key="preview.key"
+      :recipient="preview.recipient"
+      :wish="preview.wish"
+      @close="preview = null"
+    />
     <dialog ref="readDialog" class="read-dialog" aria-labelledby="read-dialog-title" @close="closeReadReceipts">
       <header>
         <div>
@@ -115,12 +178,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore, type AnnouncementSetting, type AnnouncementType } from '../../stores/auth'
 import { loginAuditEmail, loginAuditSupabase } from '../../lib/supabase'
-
+import { festivals, getFestival } from '../../data/festivals'
 import DateTimePicker from '../../components/common/DateTimePicker.vue'
+import FestivalViewer from '../../components/festival/FestivalViewer.vue'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -145,6 +209,8 @@ const announcementError = ref(false)
 const announcementMessage = ref('')
 const announcementForm = reactive({
   type: 'notice' as AnnouncementType,
+  festivalKey: '',
+  displayMode: 'invite' as 'invite' | 'entry',
   title: '系统公告',
   content: '',
   startAt: '',
@@ -153,6 +219,31 @@ const announcementForm = reactive({
   classIds: [] as string[],
   teachersOnly: false,
 })
+const selectedFestival = computed(() => announcementForm.type === 'celebration'
+  ? getFestival(announcementForm.festivalKey)
+  : null)
+// Apply template defaults only while the administrator hasn't edited the text.
+watch(selectedFestival, (page, previous) => {
+  if (!announcementForm.title || announcementForm.title === (previous?.title || '系统公告')) {
+    announcementForm.title = page?.title || ''
+  }
+  if (!announcementForm.content || announcementForm.content === previous?.wish) {
+    announcementForm.content = page?.wish || ''
+  }
+})
+const contentLimit = computed(() => selectedFestival.value ? 220 : 1000)
+const contentTooLong = computed(() => announcementForm.content.length > contentLimit.value)
+const preview = ref<{ key: string; recipient: string; wish: string } | null>(null)
+
+function openPreview(key: string | null | undefined, content: string, teachersOnly: boolean) {
+  if (!key || !getFestival(key)) return
+  preview.value = {
+    key,
+    recipient: teachersOnly ? '致一（1）班的小朋友们' : '致小明和团团',
+    wish: content.trim() || '愿每一天都有新的发现，节日快乐！',
+  }
+}
+
 type ClassOption = { id: string; username: string; class_name: string | null }
 const classes = ref<ClassOption[]>([])
 const classesLoading = ref(true)
@@ -171,16 +262,21 @@ const selectedClassLabel = computed(() => classes.value
   .join('、') || '请选择班级')
 const announcementHistory = ref<AnnouncementSetting[]>([])
 const historyLoading = ref(true)
+const historyError = ref('')
+const clock = ref(Date.now())
+let clockTimer: ReturnType<typeof setInterval>
 const announcementTypes: { value: AnnouncementType; icon: string; label: string; description: string }[] = [
-  { value: 'notice', icon: '📣', label: '通知', description: '常规消息' }, { value: 'celebration', icon: '🎉', label: '庆祝', description: '喜讯与表扬' }, { value: 'reminder', icon: '⏰', label: '提醒', description: '时间与事项' }, { value: 'maintenance', icon: '🛠️', label: '维护', description: '服务调整' }, { value: 'other', icon: '💬', label: '其他', description: '其他内容' },
+  { value: 'notice', icon: '📣', label: '通知', description: '常规消息' }, { value: 'celebration', icon: '🎉', label: '庆祝', description: '喜讯与节日祝福' }, { value: 'reminder', icon: '⏰', label: '提醒', description: '时间与事项' }, { value: 'maintenance', icon: '🛠️', label: '维护', description: '服务调整' }, { value: 'other', icon: '💬', label: '其他', description: '其他内容' },
 ]
 
 onMounted(() => {
   void loadAnnouncementHistory()
   void loadClasses()
+  clockTimer = setInterval(() => { clock.value = Date.now() }, 15000)
   document.addEventListener('click', handleClassOutsideClick)
 })
 onUnmounted(() => {
+  clearInterval(clockTimer)
   document.removeEventListener('click', handleClassOutsideClick)
   receiptRequest?.abort()
 })
@@ -277,28 +373,47 @@ function audienceLabel(item: AnnouncementSetting) {
 }
 
 async function saveAnnouncement() {
-  announcementSaving.value = true; announcementError.value = false; announcementMessage.value = ''
-  const result = await authStore.updateAnnouncement({
-    enabled: true,
-    type: announcementForm.type,
-    title: announcementForm.title,
-    content: announcementForm.content,
-    start_at: announcementForm.startAt || null,
-    end_at: announcementForm.endAt || null,
-    target_class_ids: announcementForm.scope === 'selected' ? [...announcementForm.classIds] : null,
-    teachers_only: announcementForm.teachersOnly,
-  })
-  if (result.error) { announcementError.value = true; announcementMessage.value = result.error.message || '公告保存失败' }
-  else {
+  if (selectedFestival.value && (!announcementForm.content.trim() || contentTooLong.value)) {
+    announcementError.value = true
+    announcementMessage.value = contentTooLong.value ? '祝福语不能超过 220 字。' : '请填写祝福语。'
+    return
+  }
+  announcementSaving.value = true
+  announcementError.value = false
+  announcementMessage.value = ''
+  try {
+    const result = await authStore.updateAnnouncement({
+      enabled: true,
+      type: announcementForm.type,
+      festival_key: selectedFestival.value?.key ?? null,
+      display_mode: selectedFestival.value ? announcementForm.displayMode : 'invite',
+      title: announcementForm.title,
+      content: announcementForm.content,
+      start_at: announcementForm.startAt || null,
+      end_at: announcementForm.endAt || null,
+      target_class_ids: announcementForm.scope === 'selected' ? [...announcementForm.classIds] : null,
+      teachers_only: announcementForm.teachersOnly,
+    })
+    if (result.error) {
+      announcementError.value = true
+      announcementMessage.value = result.error.message || '公告保存失败'
+      return
+    }
     announcementMessage.value = announcementForm.startAt && Date.parse(announcementForm.startAt) > Date.now() ? '新公告已新增，将在开始时间后展示。' : '新公告已新增并启用。'
     resetAnnouncementForm()
     await loadAnnouncementHistory()
+  } catch {
+    announcementError.value = true
+    announcementMessage.value = '未能确认发布结果，请检查历史记录后再试。'
+  } finally {
+    announcementSaving.value = false
   }
-  announcementSaving.value = false
 }
 
 function resetAnnouncementForm() {
   announcementForm.type = 'notice'
+  announcementForm.festivalKey = ''
+  announcementForm.displayMode = 'invite'
   announcementForm.title = ''
   announcementForm.content = ''
   announcementForm.startAt = ''
@@ -326,9 +441,31 @@ async function toggleAnnouncement(item: AnnouncementSetting) {
   announcementTogglingId.value = null
 }
 
-async function loadAnnouncementHistory() { historyLoading.value = true; const result = await authStore.fetchAnnouncementHistory(); announcementHistory.value = (result.data || []) as AnnouncementSetting[]; historyLoading.value = false }
+async function loadAnnouncementHistory() {
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const result = await authStore.fetchAnnouncementHistory()
+    if (result.error) {
+      historyError.value = result.error.message || '公告历史加载失败，请重试。'
+      announcementHistory.value = []
+      return
+    }
+    announcementHistory.value = (result.data || []) as AnnouncementSetting[]
+  } catch {
+    historyError.value = '公告历史加载失败，请重试。'
+    announcementHistory.value = []
+  } finally {
+    historyLoading.value = false
+  }
+}
 function announcementTypeMeta(type: AnnouncementType) { return announcementTypes.find(item => item.value === type) || announcementTypes[0] }
-function announcementStatus(item: AnnouncementSetting) { if (item.end_at && Date.parse(item.end_at) <= Date.now()) return { label:'已到期', className:'expired' }; if (!item.enabled) return { label:'已停用', className:'disabled' }; if (item.start_at && Date.parse(item.start_at) > Date.now()) return { label:'待开始', className:'scheduled' }; return { label:'展示中', className:'active' } }
+function announcementStatus(item: AnnouncementSetting) {
+  if (item.end_at && Date.parse(item.end_at) <= clock.value) return { label: '已到期', className: 'expired' }
+  if (!item.enabled) return { label: '已停用', className: 'disabled' }
+  if (item.start_at && Date.parse(item.start_at) > clock.value) return { label: '待开始', className: 'scheduled' }
+  return { label: '展示中', className: 'active' }
+}
 function formatDateTime(value?: string) { return value ? new Date(value).toLocaleString('zh-CN', { hour12:false }) : '—' }
 async function handleLogout() { await authStore.signOut(); router.push('/login') }
 </script>
@@ -345,6 +482,46 @@ async function handleLogout() { await authStore.signOut(); router.push('/login')
   cursor: pointer;
 }
 .read-link:hover { background: #f5f1ff; }
+.read-link:disabled { opacity: .55; cursor: not-allowed; }
+.festival-fields {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  padding: 16px;
+  border: 1px solid #e4dcf8;
+  border-radius: 13px;
+  background: #f8f6fe;
+}
+.festival-fields label { min-width: 0; }
+.festival-info {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.festival-info p { margin: 0; color: #655d69; font-size: .78rem; line-height: 1.6; }
+.festival-info .read-link { padding: 9px 14px; font-weight: 700; }
+.announcement-form .length-error { color: #b23552; }
+.history-content { overflow-wrap: anywhere; }
+.history-actions { flex-wrap: wrap; }
+.history-card .history-error {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #b23552;
+  overflow-wrap: anywhere;
+}
+.festival-label { color: #6247b4; font-weight: 700; }
+.switch input:focus-visible + .switch-track { outline: 3px solid #c8b8ed; outline-offset: 3px; }
+@media (max-width: 700px) {
+  .festival-fields { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .history-list article .history-actions { grid-column: 1 / -1; gap: 8px; }
+}
 .read-dialog {
   box-sizing: border-box;
   width: min(580px, calc(100% - 32px));

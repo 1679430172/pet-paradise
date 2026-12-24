@@ -49,6 +49,7 @@
 
       <!-- 宠物展示 -->
       <div class="pet-display card cosmetic-card" :class="petCosmeticClasses" :style="getPetThemeStyle(petStore.currentPet.appearance.color)">
+        <FestivalGift v-if="petStore.currentPet.owner_id === authStore.user?.id" placement="pet" :pet="petStore.currentPet" />
         <PetAvatar
           class="pet-avatar animate-float"
           :species="petStore.currentPet.species"
@@ -171,6 +172,7 @@ import { MAX_LEVEL } from '../lib/constants'
 import { xpProgress, xpLabel } from '../lib/petExperience'
 import { getPetThemeStyle } from '../lib/petTheme'
 import PetAvatar from '../components/pet/PetAvatar.vue'
+import FestivalGift from '../components/festival/FestivalGift.vue'
 
 const router = useRouter()
 const route = useRoute()

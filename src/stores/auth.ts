@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { clearLoginAuditSession, loginAuditEmail, loginAuditSupabase, supabase } from '../lib/supabase'
 import { establishCheckinSession, checkinApi, checkinToken, sessionKey, sessionErrorKey } from '../lib/photoCheckins'
+import { getFestival } from '../data/festivals'
 
 export interface Profile {
   id: string
@@ -36,6 +37,8 @@ export interface AnnouncementSetting {
   revision: string
   target_class_ids: string[] | null
   teachers_only: boolean
+  festival_key?: string | null
+  display_mode?: 'invite' | 'entry'
   start_at: string | null
   end_at: string | null
   created_at?: string
@@ -46,6 +49,15 @@ const SESSION_DURATION_MS = 30 * 60 * 1000
 const ACTIVITY_WRITE_INTERVAL_MS = 30 * 1000
 const CHECKIN_RENEW_INTERVAL_MS = 5 * 60 * 1000
 const checkinRenewedKey = (id: string) => `photo_checkin_renewed_at:${id}`
+const adminSessionKey = (id: string) => `announcement_admin_session:${id}`
+const adminSessionError = '请退出后重新登录管理员账号，以验证公告管理权限。'
+const migrationError = '请先执行 supabase-migration-festivals.sql，再重新登录管理员账号。'
+
+function announcementError(error: { code: string; message: string }) {
+  if (error.code === 'PGRST202') return new Error(migrationError)
+  if (error.code === '42501') return new Error(adminSessionError)
+  return new Error(error.message || '公告服务暂不可用，请稍后重试。')
+}
 
 export async function hashPassword(password: string): Promise<string> {
   const encoder = new TextEncoder()
@@ -59,8 +71,11 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<Profile | null>(null)
   const initialized = ref(false)
   const loading = ref(false)
+  const announcementQueueDoneFor = ref<string | null>(null)
   const tenantFeatures = ref(tenantFeatureState())
   const tenantFeaturesLoadedFor = ref<string | null>(null)
+  let adminRenewedAt = 0
+  let adminLoginError = ''
 
   const profile = computed(() => user.value)
   const isTeacher = computed(() => user.value?.role === 'teacher')
@@ -114,7 +129,16 @@ export const useAuthStore = defineStore('auth', () => {
       lastActivityWrite = now
       saveSession(user.value.id)
     }
-    if (isAdmin.value || !checkinToken(user.value.id)) return
+    if (isAdmin.value) {
+      const token = localStorage.getItem(adminSessionKey(user.value.id))
+      if (token && now - adminRenewedAt >= CHECKIN_RENEW_INTERVAL_MS) {
+        adminRenewedAt = now
+        void supabase.rpc('refresh_announcement_admin_session', { p_session_token: token, p_logout: false })
+          .then(({ error }) => { if (error) adminRenewedAt = now - CHECKIN_RENEW_INTERVAL_MS + 30000 })
+      }
+      return
+    }
+    if (!checkinToken(user.value.id)) return
     const renewedKey = checkinRenewedKey(user.value.id)
     const renewedAt = Number(localStorage.getItem(renewedKey)) || 0
     if (now - renewedAt < CHECKIN_RENEW_INTERVAL_MS) return
@@ -248,45 +272,48 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function fetchAnnouncementHistory() {
-    if (!user.value || !isAdmin.value) return { data: [], error: new Error('仅管理员可查看公告历史') }
-    return await supabase
-      .from('announcements')
-      .select('id, enabled, type, title, content, start_at, end_at, created_at, target_class_ids, teachers_only')
-      .order('created_at', { ascending: false })
-      .limit(30)
+  async function adminAnnouncementRequest(name: string, params: Record<string, unknown> = {}) {
+    if (!user.value || !isAdmin.value) return { data: null, error: new Error('仅管理员可管理公告') }
+    const token = localStorage.getItem(adminSessionKey(user.value.id))
+    if (!token) return { data: null, error: new Error(adminLoginError || adminSessionError) }
+    const { data, error } = await supabase.rpc(name, { ...params, p_session_token: token })
+    return { data, error: error ? announcementError(error) : null }
   }
 
-  async function updateAnnouncement(input: Pick<AnnouncementSetting, 'enabled' | 'type' | 'title' | 'content' | 'start_at' | 'end_at' | 'target_class_ids' | 'teachers_only'>) {
+  async function fetchAnnouncementHistory() {
+    return adminAnnouncementRequest('get_announcement_history')
+  }
+
+  async function updateAnnouncement(input: Omit<AnnouncementSetting, 'id' | 'revision' | 'created_at'>) {
     if (!user.value || !isAdmin.value) return { data: null, error: new Error('仅管理员可修改公告') }
     if (input.target_class_ids?.length === 0) return { data: null, error: new Error('请至少选择一个班级') }
     const title = input.title.trim()
     const content = input.content.trim()
     if (!title) return { data: null, error: new Error('公告标题不能为空') }
+    if (input.festival_key && (input.type !== 'celebration' || !getFestival(input.festival_key))) {
+      return { data: null, error: new Error('请选择已部署的节日页面') }
+    }
+    if (input.festival_key && content.length > 220) return { data: null, error: new Error('祝福语不能超过 220 字') }
     if (input.enabled && !content) return { data: null, error: new Error('启用公告前请填写公告内容') }
     if (input.start_at && !Number.isFinite(Date.parse(input.start_at))) return { data: null, error: new Error('开始时间格式不正确') }
     if (input.end_at && !Number.isFinite(Date.parse(input.end_at))) return { data: null, error: new Error('结束时间格式不正确') }
     if (input.start_at && input.end_at && Date.parse(input.end_at) <= Date.parse(input.start_at)) return { data: null, error: new Error('结束时间必须晚于开始时间') }
     if (input.end_at && Date.parse(input.end_at) <= Date.now()) return { data: null, error: new Error('结束时间必须晚于当前时间') }
-    const { data, error } = await supabase
-      .from('announcements')
-      .insert({ enabled: input.enabled, type: input.type, title, content, target_class_ids: input.target_class_ids, teachers_only: input.teachers_only, start_at: input.start_at ? new Date(input.start_at).toISOString() : null, end_at: input.end_at ? new Date(input.end_at).toISOString() : null })
-      .select('id, enabled, type, title, content, start_at, end_at, created_at, target_class_ids, teachers_only')
-      .single()
-    if (error) return { data: null, error }
-    return { data, error: null }
+    return adminAnnouncementRequest('publish_announcement', {
+      p_announcement: {
+        ...input, title, content,
+        festival_key: input.festival_key || null,
+        display_mode: input.festival_key ? input.display_mode || 'invite' : 'invite',
+        start_at: input.start_at ? new Date(input.start_at).toISOString() : null,
+        end_at: input.end_at ? new Date(input.end_at).toISOString() : null,
+      },
+    })
   }
 
   async function updateAnnouncementEnabled(id: string, enabled: boolean) {
     if (!user.value || !isAdmin.value) return { data: null, error: new Error('仅管理员可修改公告') }
     if (!id) return { data: null, error: new Error('公告不存在') }
-    const { data, error } = await supabase
-      .from('announcements')
-      .update({ enabled })
-      .eq('id', id)
-      .select('id, enabled, type, title, content, start_at, end_at, created_at, target_class_ids, teachers_only')
-      .single()
-    return { data, error }
+    return adminAnnouncementRequest('set_announcement_enabled', { p_announcement_id: id, p_enabled: enabled })
   }
 
   async function signUp(username: string, password: string, teacherId: string) {
@@ -370,6 +397,18 @@ export const useAuthStore = defineStore('auth', () => {
       }
 
       if (data[0].role === 'teacher' && data[0].is_admin === true) {
+        // Announcement management works independently of the optional login-log identity.
+        const key = adminSessionKey(data[0].id)
+        localStorage.removeItem(key)
+        adminLoginError = ''
+        const session = await supabase.rpc('start_announcement_admin_session', {
+          p_admin_id: data[0].id, p_password: password,
+        })
+        if (session.error) adminLoginError = announcementError(session.error).message
+        else if (session.data) {
+          localStorage.setItem(key, session.data)
+          adminRenewedAt = Date.now()
+        } else adminLoginError = '管理员权限验证失败，请稍后重新登录。'
         // Keep the legacy login available while the administrator's audit identity is provisioned.
         try {
           const { error: auditError } = await loginAuditSupabase.auth.signInWithPassword({
@@ -396,7 +435,12 @@ export const useAuthStore = defineStore('auth', () => {
   async function signOut() {
     clearExpiryTimer()
     const auditSignOut = isAdmin.value ? clearLoginAuditSession().catch(() => {}) : undefined
+    const adminToken = isAdmin.value && user.value ? localStorage.getItem(adminSessionKey(user.value.id)) : null
+    const announcementSignOut = adminToken
+      ? supabase.rpc('refresh_announcement_admin_session', { p_session_token: adminToken, p_logout: true })
+      : undefined
     if (user.value) {
+      if (isAdmin.value) localStorage.removeItem(adminSessionKey(user.value.id))
       sessionStorage.removeItem(`announcement_seen:${user.value.id}`)
       const key = sessionKey(user.value.id)
       const token = checkinToken(user.value.id)
@@ -413,7 +457,7 @@ export const useAuthStore = defineStore('auth', () => {
     tenantFeaturesLoadedFor.value = null
     localStorage.removeItem(USER_ID_KEY)
     localStorage.removeItem(SESSION_EXPIRES_KEY)
-    await auditSignOut
+    await Promise.allSettled([auditSignOut, announcementSignOut])
   }
 
   async function refreshProfile() {
@@ -599,5 +643,5 @@ export const useAuthStore = defineStore('auth', () => {
     return { error }
   }
 
-  return { user, profile, initialized, loading, isTeacher, isStudent, isAdmin, tenantFeatures, fetchTenantFeatures, hasFeature, init, recordActivity, syncSessionExpiry, signUp, fetchRegistrationClasses, fetchRegistrationEnabled, updateRegistrationEnabled, fetchAnnouncement, fetchAnnouncements, fetchAnnouncementHistory, updateAnnouncement, updateAnnouncementEnabled, signIn, signOut, refreshProfile, changeOwnPassword, updateClassName, createTeacher, fetchManagedTenantFeatures, updateManagedTenantFeature, fetchTeachers, deleteTeacher, fetchTeacherStudents, updateTeacherClass, resetAccountPassword, deleteManagedStudent }
+  return { user, profile, announcementQueueDoneFor, initialized, loading, isTeacher, isStudent, isAdmin, tenantFeatures, fetchTenantFeatures, hasFeature, init, recordActivity, syncSessionExpiry, signUp, fetchRegistrationClasses, fetchRegistrationEnabled, updateRegistrationEnabled, fetchAnnouncement, fetchAnnouncements, fetchAnnouncementHistory, updateAnnouncement, updateAnnouncementEnabled, signIn, signOut, refreshProfile, changeOwnPassword, updateClassName, createTeacher, fetchManagedTenantFeatures, updateManagedTenantFeature, fetchTeachers, deleteTeacher, fetchTeacherStudents, updateTeacherClass, resetAccountPassword, deleteManagedStudent }
 })

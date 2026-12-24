@@ -2,7 +2,7 @@
 
 面向班级场景的“学生养宠 + 教师管理 + 任务积分”Web 应用。前端使用 Vue 3、TypeScript、Vite 和 Pinia，数据、RPC、RLS 与文件存储使用 Supabase。
 
-全新环境使用 [`supabase-schema.sql`](./supabase-schema.sql) 初始化数据库。已有班级功能的环境可按下文的升级说明单独接入识字探险。
+全新环境按第四节初始化数据库。已有环境按下文的说明升级节日祝福或识字探险。
 
 ## 一、功能概览
 
@@ -13,7 +13,18 @@
 - 商城装扮、旅行、旅行券、明信片与历史快照
 - 自主照片打卡、教师审核和定时清理
 - 识字探险，支持 13 课共 143 个汉字的点读、抽认、复习和 A4 字卡打印
-- 班级功能开关和多类型公告
+- 班级功能开关、多类型公告、节日礼物与课堂祝福
+
+### 已有环境升级节日祝福
+
+1. 确认已具备照片打卡会话、公告起止时间、班级受众及已读回执。旧库缺少相关公告功能时，依次补执行 [公告范围](./supabase-migration-announcement-audience.sql)、[定时开始](./supabase-migration-announcement-start-time.sql)、[登录日志](./supabase-migration-login-logs.sql)、[公告已读](./supabase-migration-announcement-reads.sql) 中尚未执行的脚本。
+2. 在 Supabase SQL Editor 执行 [节日祝福迁移](./supabase-migration-festivals.sql)，随即部署新版前端。迁移保留旧公告，关闭客户端直接新增和修改公告的权限，旧版管理页面将无法发布。无需重跑基础库脚本。
+3. 管理员退出后重新登录，在「公告管理 → 庆祝 → 节日页面」选择「午夜圣诞树」。填写标题和祝福语，建议指定结束时间。先预览，再选择班级、接收对象和展示方式，点击「新增公告」。可从历史记录关闭或重新启用未过期的公告。没有选择节日页面时，仍发布普通文字庆祝。
+4. 学生在宠物卡上拆礼物，老师在「班级总览」或「学生宠物 → 课堂大屏」打开。师生登录需要第五节的 `photo-checkins` 会话服务，无需给班级开启照片打卡功能。若刚部署该服务，师生也需重新登录。
+
+「首次提醒并保留入口」在普通公告结束后提醒一次，课堂大屏始终手动打开。「晚点再看」只记提醒，祝福页加载完成才记已读。管理员预览不产生回执。「仅显示入口」不主动提醒。回到页面或切回前台时刷新，前台同时按服务器排期更新，每分钟重新检查手动启停。只在启用时间内保留入口。
+
+新增节日只需放入 `public/festivals/节日标识/index.html` 并重新构建部署，详见[编写新的祝福页](./docs/festivals.md)。
 
 ### 已有环境升级识字探险
 
@@ -26,7 +37,9 @@
 ```text
 src/                              Vue 前端
 public/assets/                    宠物、商城和旅行素材
-supabase-schema.sql               唯一的完整数据库 SQL
+public/festivals/                 独立节日祝福页
+supabase-schema.sql               新库基础表及函数
+supabase-migration-*.sql          各功能升级脚本
 supabase/functions/photo-checkins 照片打卡 Edge Function
 scripts/                          本地验证脚本
 certs/                            Docker HTTPS 证书目录
@@ -56,7 +69,7 @@ Supabase URL 和 anon key 可在 Dashboard → Project Settings → API 获取�
 1. 打开新 Supabase 项目的 SQL Editor。
 2. 复制 [`supabase-schema.sql`](./supabase-schema.sql) 的全部内容。
 3. 整段执行一次并确认没有错误。
-4. 不需要再执行其他项目 SQL 文件。
+4. 按顺序执行 [登录日志](./supabase-migration-login-logs.sql)、[公告已读](./supabase-migration-announcement-reads.sql)、[节日祝福](./supabase-migration-festivals.sql) 三份脚本。
 
 该脚本会创建当前项目需要的表、索引、函数、触发器、RLS 策略、Storage bucket、基础配置和默认管理员。
 
@@ -265,7 +278,7 @@ curl -sS -o /dev/null -w 'HTTP=%{http_code} total=%{time_total}s\n' https://xn--
 - 徽章属于账号，多个宠物共享账号徽章。
 - 每只宠物独立旅行；旅行券、装扮和明信片收藏归学生账号共享。
 - 宠物旅行时暂停饱食度衰减，归来后继续计算。
-- 公告支持类型、结束时间和历史，每次登录会话展示一次。
+- 普通公告按登录会话展示，节日邀请按账号和公告记录提醒。管理员发布、启停及查看历史使用管理员公告会话，查看已读名单仍需要登录日志的 Supabase Auth 授权。
 - 照片打卡使用私有 Storage 和短时签名 URL；service role key 只能存在于 Edge Function。
 - 当前自定义认证不是完整的服务端身份体系。正式收集学生私密照片前，应评估迁移 Supabase Auth 或可信后端并收紧旧业务表权限。
 

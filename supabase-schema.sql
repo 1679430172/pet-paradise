@@ -1,8 +1,10 @@
 -- ==========================================
--- 班级宠物乐园（pet-paradise）— 唯一完整数据库 SQL
--- 仅用于全新 Supabase 项目，在 Dashboard → SQL Editor 整段执行一次
--- 本仓库不再维护或支持历史数据库的增量升级脚本
--- 不依赖 Supabase Auth，使用自定义用户名/密码（SHA-256 + salt）
+-- 班级宠物乐园（pet-paradise）— 全新 Supabase 项目的基础表及函数
+-- 在 Dashboard → SQL Editor 执行本文件后，按顺序执行登录及公告的增量脚本：
+--   1. supabase-migration-login-logs.sql
+--   2. supabase-migration-announcement-reads.sql
+--   3. supabase-migration-festivals.sql（含公告发布、启停、历史及节日 RPC）
+-- 已有项目请仅应用尚未执行的增量脚本，不要重跑本文件。
 -- ==========================================
 
 -- ============== 1. 用户资料表 ==============
@@ -126,7 +128,15 @@ CREATE TABLE IF NOT EXISTS announcements (
   teachers_only BOOLEAN NOT NULL DEFAULT false,
   start_at TIMESTAMPTZ,
   end_at TIMESTAMPTZ,
+  festival_key TEXT,
+  display_mode TEXT NOT NULL DEFAULT 'invite',
   CONSTRAINT announcements_time_range CHECK (start_at IS NULL OR end_at IS NULL OR end_at > start_at),
+  CONSTRAINT announcements_festival_config CHECK (
+    (festival_key IS NULL AND display_mode = 'invite') OR
+    (festival_key IS NOT NULL AND festival_key ~ '^[a-z0-9][a-z0-9_-]{0,63}$'
+      AND type = 'celebration' AND char_length(content) BETWEEN 1 AND 220
+      AND display_mode IN ('invite', 'entry'))
+  ),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -265,9 +275,9 @@ ALTER TABLE announcements ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "允许读取公告" ON announcements;
 DROP POLICY IF EXISTS "允许创建公告" ON announcements;
 DROP POLICY IF EXISTS "允许修改公告" ON announcements;
-CREATE POLICY "允许读取公告" ON announcements FOR SELECT USING (true);
-CREATE POLICY "允许创建公告" ON announcements FOR INSERT WITH CHECK (true);
-CREATE POLICY "允许修改公告" ON announcements FOR UPDATE USING (true);
+CREATE POLICY "允许读取公告" ON announcements FOR SELECT USING (festival_key IS NULL);
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON announcements FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON announcements TO anon, authenticated;
 
 ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "允许读取任务" ON tasks;

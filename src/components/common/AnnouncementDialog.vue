@@ -41,6 +41,7 @@ const appearances = {
 const appearance = computed(() => appearances[announcement.value?.type || 'notice'])
 
 watch(() => authStore.user?.id, async (userId, _previousId, onCleanup) => {
+  authStore.announcementQueueDoneFor = null
   readRequest += 1
   confirming.value = false
   readError.value = ''
@@ -50,9 +51,10 @@ watch(() => authStore.user?.id, async (userId, _previousId, onCleanup) => {
   let cancelled = false
   onCleanup(() => { cancelled = true })
   const result = await authStore.fetchAnnouncements()
-  if (cancelled || result.error) return
+  if (cancelled) return
   const seenIds = getSeenIds()
   announcements.value = result.data.filter(item => item.id && !seenIds.has(item.id))
+  if (!announcements.value.length) authStore.announcementQueueDoneFor = userId
 }, { immediate: true })
 
 async function confirmRead() {
@@ -92,7 +94,10 @@ function dismiss() {
     sessionStorage.setItem(seenKey.value, JSON.stringify([...seenIds]))
   }
   if (currentIndex.value < announcements.value.length - 1) currentIndex.value += 1
-  else announcements.value = []
+  else {
+    announcements.value = []
+    authStore.announcementQueueDoneFor = authStore.user?.id ?? null
+  }
 }
 
 function getSeenIds() {

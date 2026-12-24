@@ -6,6 +6,7 @@
       <button class="btn-logout" @click="handleLogout">退出</button>
     </div>
 
+    <FestivalGift placement="dashboard" />
     <div class="stats-grid">
       <div class="stat-card">
         <span class="stat-icon">👥</span>
@@ -87,6 +88,7 @@
 import { ref, computed, nextTick, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
+import FestivalGift from '../../components/festival/FestivalGift.vue'
 import { useTeacherStore } from '../../stores/teacher'
 import { useTasksStore, rewardLabel } from '../../stores/tasks'
 import { supabase } from '../../lib/supabase'
