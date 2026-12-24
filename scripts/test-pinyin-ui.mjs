@@ -82,6 +82,79 @@ async function checkRound(page, lesson) {
   }
 }
 
+async function checkCustomPractice(page, teacher) {
+  const picker = page.locator('.practice-picker')
+  const button = (name, root = page) => root.getByRole('button', { name, exact: true })
+  const option = (group, name) => button(name, picker.getByRole('group', { name: group, exact: true }))
+  const start = button('开始练习', picker)
+  const adjust = button('调整范围')
+  const result = page.locator('.blend-result .pinyin-tile')
+  const shuffle = page.locator('.shuffle-button')
+  const dialog = page.getByRole('dialog')
+  const round = (parts, size, rows) => checkRound(page, { number: 10, parts, size, rows, examples: {} })
+  await page.locator('.lesson-options button').nth(9).click()
+  await button('字母', picker).click()
+  assert.ok(await start.isDisabled())
+  await option('声母', 'b').click()
+  await option('声母', 'zh').click()
+  await option('韵母', 'ü').click()
+  await start.click()
+  const letters = new Set()
+  for (let i = 0; i < 3; i++) {
+    if (i) await shuffle.click()
+    letters.add((await result.textContent()).trim())
+  }
+  assert.deepEqual(letters, new Set(['b', 'zh', 'ü']))
+  const last = await result.textContent()
+  await result.click()
+  assert.match(await dialog.getByRole('heading', { level: 3 }).textContent(), /学习(声母|单韵母)/)
+  await button('关闭', dialog).click()
+  if (!teacher) return
+
+  await adjust.click()
+  assert.equal(await option('声母', 'zh').getAttribute('aria-pressed'), 'true')
+  await option('声母', '清空').click()
+  await button('取消', picker).click()
+  assert.equal(await result.textContent(), last)
+  await adjust.click()
+  assert.equal(await option('声母', 'zh').getAttribute('aria-pressed'), 'true')
+  await button('两拼', picker).click()
+  await option('声母', 'q').click()
+  await option('韵母', 'u').click()
+  assert.ok(await start.isDisabled())
+  await option('韵母', '清空').click()
+  await option('韵母', 'ü').click()
+  await start.click()
+  await round(2, 4, 'qu1234')
+
+  await adjust.click()
+  await button('三拼', picker).click()
+  await option('声母', 'g').click()
+  await option('介母', 'u').click()
+  await option('韵母', 'a').click()
+  await start.click()
+  await round(3, 3, 'gua134')
+  await result.click()
+  assert.match(await dialog.locator('.tone-samples').textContent(), /西瓜/)
+  await button('关闭', dialog).click()
+
+  await adjust.click()
+  await button('整体认读', picker).click()
+  await option('整体认读音节', 'shi').click()
+  await start.click()
+  await page.reload()
+  await result.waitFor()
+  await round(0, 5, 'shi12340')
+  await adjust.click()
+  await option('整体认读音节', '全选').click()
+  await option('整体认读音节', '清空').click()
+  assert.ok(await start.isDisabled())
+  await option('整体认读音节', 'ri').click()
+  await start.click()
+  assert.equal((await result.textContent()).trim(), 'rì')
+  assert.ok(await shuffle.isDisabled())
+}
+
 const browser = await launchBrowser()
 try {
   const errors = []
@@ -111,9 +184,10 @@ try {
       await dialog.getByRole('button', { name: '关闭' }).click()
       await dialog.waitFor({ state: 'detached' })
     }
+    await checkCustomPractice(page, teacher)
   }
   assert.deepEqual(errors, [])
-  console.log('PASS: pinyin rounds, tones, examples, ü spelling, whole syllables, teacher and mobile student cards')
+  console.log('PASS: pinyin rounds, tones, examples, ü spelling, whole syllables, custom ranges, teacher and mobile student cards')
 } finally {
   await browser.close()
 }

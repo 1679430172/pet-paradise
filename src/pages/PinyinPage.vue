@@ -16,7 +16,7 @@
     <div class="pinyin-layout">
       <nav class="lesson-list" aria-label="拼音课程">
         <h2>选一课</h2>
-        <div class="lesson-options">
+        <div ref="lessonOptions" class="lesson-options">
           <button
             v-for="(item, index) in pinyinLessons"
             :key="item.title"
@@ -37,7 +37,22 @@
 
       <section class="lesson-content" aria-labelledby="lesson-title">
         <p class="lesson-category">第 {{ current + 1 }} 课 · {{ lesson.category }}</p>
-        <h2 id="lesson-title">{{ lesson.title }}</h2>
+        <h2 id="lesson-title" ref="lessonTitle" tabindex="-1">{{ lesson.title }}</h2>
+        <template v-if="isCustom">
+          <PinyinPracticePicker
+            v-if="editingRange"
+            :initial-range="range"
+            @start="startPractice"
+            @cancel="togglePicker(false)"
+          />
+          <div v-else-if="range" class="practice-range">
+            <div>
+              <strong>{{ practiceModes[range.mode].label }} · {{ customCards.length }} 个{{ range.mode === 'letters' ? '字母' : '音节' }}</strong>
+              <p>{{ displayPinyin(rangeSummary(range)) }}</p>
+            </div>
+            <button type="button" @click="togglePicker(true)">调整范围</button>
+          </div>
+        </template>
         <div v-for="(group, index) in soundGroups" :key="index" class="sound-group">
           <h3 v-if="group.title">{{ group.title }}</h3>
           <div class="sound-grid" :class="{ 'sound-grid-six': group.sounds.length === 6 }">
@@ -54,12 +69,14 @@
           </div>
         </div>
 
-        <template v-if="blend">
-          <p v-if="blend.parts.length">{{ lesson.title }}，合起来读成一个音节。</p>
-          <p v-else>看清声调，直接读出整个音节，再读一读例词。</p>
+        <template v-if="result">
+          <template v-if="!isCustom">
+            <p v-if="blend?.parts.length">{{ lesson.title }}，合起来读成一个音节。</p>
+            <p v-else>看清声调，直接读出整个音节，再读一读例词。</p>
+          </template>
           <div class="blend-demo">
             <div class="blend" aria-live="polite" aria-atomic="true">
-              <div v-if="blend.parts.length" class="blend-parts">
+              <div v-if="blend?.parts.length" class="blend-parts">
                 <template v-for="(part, index) in blend.parts" :key="index">
                   <span v-if="index > 0" class="blend-symbol" aria-hidden="true">+</span>
                   <div class="blend-tile">
@@ -76,25 +93,25 @@
                 </template>
               </div>
               <div class="blend-merge">
-                <span v-if="blend.parts.length" class="blend-symbol" aria-hidden="true">→</span>
+                <span v-if="blend?.parts.length" class="blend-symbol" aria-hidden="true">→</span>
                 <div class="blend-tile blend-result">
-                  <small>音节 · {{ toneName(blend.pinyin) }}</small>
+                  <small>{{ result.label }}</small>
                   <button
                     type="button"
                     class="pinyin-ruled pinyin-tile"
-                    :aria-label="'查看音节 ' + blend.pinyin + ' 的学习卡'"
-                    :aria-expanded="selected?.key === 'blend'"
+                    :aria-label="(blend ? '查看音节 ' : '查看 ') + result.pinyin + ' 的学习卡'"
+                    :aria-expanded="selected?.key === result.key"
                     aria-haspopup="dialog"
-                    @click="openDetail('blend', blend.pinyin)"
-                  ><PinyinGlyph :pinyin="blend.pinyin" /></button>
+                    @click="openDetail(result.key, result.pinyin)"
+                  ><PinyinGlyph :pinyin="result.pinyin" /></button>
                 </div>
               </div>
-              <p class="blend-example">
+              <p v-if="blend" class="blend-example">
                 <strong>{{ blend.char }}</strong>
                 <span>{{ blend.word }}</span>
               </p>
             </div>
-            <button type="button" class="shuffle-button" @click="shuffleBlend">
+            <button type="button" class="shuffle-button" :disabled="isCustom && customCards.length < 2" @click="shuffleBlend">
               <span aria-hidden="true">↻</span> 随机换一个
             </button>
           </div>
@@ -175,12 +192,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
 import PinyinGlyph from '../components/common/PinyinGlyph.vue'
+import PinyinPracticePicker from '../components/common/PinyinPracticePicker.vue'
 import { practiceWords, twoPartExamples, type PinyinExample } from '../data/pinyin'
 import { getPetImage } from '../lib/constants'
 import { pinyinDetails, pinyinTones, unmarkedPinyin } from '../lib/pinyinDetails'
 import { createPinyinDraw, pinyinLessons } from '../lib/pinyinLessons'
+import { practiceCards, practiceModes, rangeSummary, readPracticeRange, type PracticeRange } from '../lib/pinyinPractice'
 import { pinyinStrokeOrder } from '../lib/pinyinStrokeOrder'
 import { useAuthStore } from '../stores/auth'
 
@@ -204,13 +223,36 @@ try {
   // The lesson remains available when browser storage is blocked.
 }
 const lesson = computed(() => pinyinLessons[current.value]!)
+const lessonTitle = ref<HTMLHeadingElement>()
+const lessonOptions = ref<HTMLElement>()
+onMounted(() => {
+  const options = lessonOptions.value
+  if (options && options.scrollWidth > options.clientWidth) {
+    options.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+})
 const soundGroups = computed(() => 'soundGroups' in lesson.value ? lesson.value.soundGroups : [])
 const draws = pinyinLessons.map(item => 'examples' in item ? createPinyinDraw(item.examples) : undefined)
-const blend = shallowRef<PinyinExample>()
+const isCustom = computed(() => 'custom' in lesson.value)
+const rangeKey = `pinyin:practice-range-v1:${auth.user?.id}`
+const range = shallowRef(readPracticeRange(rangeKey))
+const editingRange = ref(!range.value)
+const customCards = computed(() => range.value ? practiceCards(range.value) : [])
+const customDraw = computed(() => createPinyinDraw(customCards.value))
+const card = shallowRef<PinyinExample | string>()
+const blend = computed(() => typeof card.value === 'string' ? undefined : card.value)
+const result = computed(() => {
+  if (!card.value || (isCustom.value && editingRange.value)) return
+  if (typeof card.value === 'string') {
+    return { key: 'letter', pinyin: card.value, label: letterKind(card.value) }
+  }
+  return { key: 'blend', pinyin: card.value.pinyin, label: '音节 · ' + toneName(card.value.pinyin) }
+})
 const selected = ref<{ key: string; pinyin: string }>()
 const detailDialog = ref<HTMLDialogElement>()
 const soundDetail = computed(() => selected.value && pinyinDetails[unmarkedPinyin(selected.value.pinyin)])
 const detailKind = computed(() => {
+  if (selected.value?.key === 'letter') return letterKind(selected.value.pinyin)
   if (selected.value?.key === 'blend') return blend.value?.parts.length ? '音节' : '整体认读音节'
   if (selected.value?.key === 'part-0') return '声母'
   if (selected.value?.key.startsWith('part-')) {
@@ -242,9 +284,10 @@ const toneExamples = computed(() => {
   if (!selected.value) return []
   const tones = pinyinTones(toneSyllable.value ?? selected.value.pinyin)
   if (!toneSyllable.value) return tones.map(pinyin => ({ pinyin, example: undefined }))
-  const examples = selected.value.key === 'blend' && 'examples' in lesson.value ? lesson.value.examples : twoPartExamples
+  const examples = selected.value.key !== 'blend' ? twoPartExamples
+    : 'examples' in lesson.value ? lesson.value.examples : customCards.value
   return [...tones, toneSyllable.value].flatMap(pinyin => {
-    const example = examples.find(item => item.pinyin === pinyin)
+    const example = examples.find((item): item is PinyinExample => typeof item !== 'string' && item.pinyin === pinyin)
     return example ? [{ pinyin, example }] : []
   })
 })
@@ -270,6 +313,12 @@ const writingHint = computed(() => {
 })
 shuffleBlend()
 
+function letterKind(letter: string) {
+  if (letter === 'y' || letter === 'w') return '隔音字母'
+  if (range.value?.initials.includes(letter)) return '声母'
+  return letter.length === 1 ? '单韵母' : '韵母'
+}
+
 function toneName(pinyin: string) {
   return ['一声', '二声', '三声', '四声'][pinyinTones(pinyin).indexOf(pinyin)] ?? '轻声'
 }
@@ -290,6 +339,7 @@ function closeDetail() {
 
 function selectLesson(index: number) {
   current.value = index
+  editingRange.value = !range.value
   shuffleBlend()
   try {
     localStorage.setItem(storageKey, String(index))
@@ -299,7 +349,25 @@ function selectLesson(index: number) {
 }
 
 function shuffleBlend() {
-  blend.value = draws[current.value]?.()
+  card.value = isCustom.value ? customDraw.value() : draws[current.value]?.()
+}
+
+async function togglePicker(open: boolean) {
+  editingRange.value = open
+  await nextTick()
+  lessonTitle.value?.focus({ preventScroll: true })
+  lessonTitle.value?.scrollIntoView({ block: 'nearest' })
+}
+
+function startPractice(selection: PracticeRange) {
+  range.value = selection
+  shuffleBlend()
+  togglePicker(false)
+  try {
+    localStorage.setItem(rangeKey, JSON.stringify(selection))
+  } catch {
+    // 本次练习不依赖浏览器存储。
+  }
 }
 </script>
 
@@ -374,6 +442,28 @@ function shuffleBlend() {
 .lesson-content { padding: clamp(16px, 3.5vw, 36px); }
 .lesson-category { margin: 0 0 5px; color: var(--purple); font-size: .86rem; font-weight: 700; }
 .lesson-content h2 { margin: 0 0 20px; font-size: clamp(1.5rem, 4vw, 2.4rem); line-height: 1.2; }
+.practice-range {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  color: var(--purple);
+  background: #f5f0ff;
+}
+.practice-range strong { font-size: .9rem; }
+.practice-range p { margin-top: 4px; color: var(--ink); font-size: 1.1rem; }
+.practice-range button {
+  flex: none;
+  padding: 8px 12px;
+  min-height: 44px;
+  border: 1px solid #dcd0f4;
+  border-radius: 12px;
+  color: var(--purple);
+  background: white;
+  font-weight: 600;
+}
 .sound-grid {
   --cell-width: 112px;
   display: grid;
@@ -535,6 +625,7 @@ function shuffleBlend() {
   font-size: 1.8rem;
 }
 .shuffle-button { min-height: 44px; padding: 9px 15px; border: 1px solid #7b56b2; border-radius: 14px; background: var(--purple); color: #fff; font-weight: 700; cursor: pointer; }
+.shuffle-button:disabled { opacity: .45; cursor: default; }
 @media (max-width: 650px) {
   .pinyin-header { margin-bottom: 16px; border-radius: 24px; }
   .pinyin-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }

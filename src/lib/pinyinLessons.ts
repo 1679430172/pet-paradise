@@ -4,6 +4,7 @@ type SoundGroup = { title?: string; sounds: string[] }
 type Lesson =
   | { title: string; category: string; soundGroups: SoundGroup[] }
   | { title: string; category: string; examples: PinyinExample[] }
+  | { title: string; category: string; custom: true }
 
 export const pinyinLessons: Lesson[] = [
   {
@@ -52,13 +53,17 @@ export const pinyinLessons: Lesson[] = [
   {
     title: '整体认读音节', category: '整体认读', examples: wholeExamples,
   },
+  {
+    title: '自选拼读', category: '自定义练习', custom: true,
+  },
 ]
 
 // 每课独立抽取，切换课程保留本轮剩余的音节。下一轮的首题避开上一轮的末题。
-export function createPinyinDraw(examples: PinyinExample[]) {
-  let remaining: PinyinExample[] = []
-  let previous: PinyinExample | undefined
+export function createPinyinDraw<T>(examples: T[]) {
+  let remaining: T[] = []
+  let previous: T | undefined
   return () => {
+    if (!examples.length) return
     if (!remaining.length) remaining = examples.slice()
     let index = Math.floor(Math.random() * remaining.length)
     if (remaining[index] === previous && remaining.length > 1) {
